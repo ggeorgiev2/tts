@@ -517,6 +517,13 @@ TEST(SpeakTest, OutputFormats) {
     EXPECT_EQ(tts::ToWebVtt(speech).substr(0, 6), "WEBVTT");
 }
 
+// Where pinned sounds were listened to and are compared: macOS on Apple silicon.
+#if defined(__APPLE__) && defined(__aarch64__)
+constexpr bool kPinnedPlatform = true;
+#else
+constexpr bool kPinnedPlatform = false;
+#endif
+
 // A fingerprint of samples as 16-bit PCM (FNV-1a over the little-endian bytes): the same as the
 // fingerprint of a 16-bit WAV of them.
 std::uint64_t Fingerprint(const std::vector<float>& samples) {
@@ -534,6 +541,9 @@ std::uint64_t Fingerprint(const std::vector<float>& samples) {
 // Pinned (see README, "Pinned sounds"): a plain skip at the end of a span in another person's
 // voice: dah five times, muttered, in the blend, at the reading's loudness.
 TEST(SpeakTest, PinnedPlainSkipAtTheEndOfAnotherPersonsVoice) {
+    if (!kPinnedPlatform) {
+        GTEST_SKIP() << "pinned sounds are compared on macOS on Apple silicon only (README, \"Pinned sounds\")";
+    }
     const std::string text =
         "What did the keeper ask you to do? <voice like=\"george\" share=\"0.35\">He asked me to walk down to "
         "the harbour and find out from the ferryman whether the last boat had left, and if it had, <skip "
@@ -559,6 +569,9 @@ TEST(SpeakTest, PinnedPlainSkipAtTheEndOfAnotherPersonsVoice) {
 // voice: a pause, "uh" held to 0.55 s, a pause, then the whole run as the voice says it alone, its
 // first yada at full stress, at the reading's loudness.
 TEST(SpeakTest, PinnedHesitantSkipOfYadaInAnotherPersonsVoice) {
+    if (!kPinnedPlatform) {
+        GTEST_SKIP() << "pinned sounds are compared on macOS on Apple silicon only (README, \"Pinned sounds\")";
+    }
     const std::string text =
         "What were you told to say when the ferry left? <voice like=\"george\" share=\"0.35\">\"Tell the keeper "
         "that the ferry has gone <skip type=\"hesitant\" word=\"yada\" repetitions=\"3\">past the lighthouse and "

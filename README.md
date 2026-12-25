@@ -38,6 +38,10 @@ A pin does not stop the algorithm from changing. When a change renders a pinned 
 differently, its test fails: the new sound is listened to, and the pin is updated only once it is
 accepted. A pin is never updated just to make the test pass.
 
+The pinned tests run only on macOS on Apple silicon, where the sounds were listened to: on another
+platform the model's arithmetic rounds a little differently, so the samples differ by amounts
+nobody hears, and the tests are skipped there.
+
 ## Publish a release
 
 Tag the commit, then test and publish this machine's package. That pushes the tag too:
