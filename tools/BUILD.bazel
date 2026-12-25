@@ -1,0 +1,8 @@
+exports_files([
+    "host_http_archive.bzl",
+    "merge_archives.py",
+    "merge_archives_test.py",
+    "publish_release.sh",
+    "stt_prebuilt.bzl",
+    "tts_static.bzl",
+])

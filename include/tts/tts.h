@@ -1,0 +1,307 @@
+// tts: text to speech with word times.
+//
+// Text in, mono float samples and the time of each word out. One engine now: Kokoro-82M through
+// ONNX Runtime, English (American and British). Nothing here knows what the text is for: no
+// caches, no loudness or file-format policy beyond writing a WAV file.
+#ifndef TTS_TTS_H_
+#define TTS_TTS_H_
+
+#include <cstddef>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace tts {
+
+// ---------------------------------------------------------------- phonemes
+
+/// One piece of the text and how it is said. `phonemes` is in Kokoro's alphabet (IPA with a few
+/// letters of its own, such as "A" for the vowel of "day"); empty for a piece that makes no sound.
+struct PhonemeToken {
+    std::string text;
+    std::string phonemes;
+    bool space_after = false;
+    /// Where the pronunciation came from: "given" (the caller's markup), "dictionary" (words,
+    /// and numbers and letters read through it), "espeak" (the fallback), "" (silent, such as a
+    /// hyphen), or "unknown": no pronunciation was found and the piece would not be spoken.
+    std::string source;
+};
+
+struct PhonemizerOptions {
+    /// "en-us" or "en-gb".
+    std::string language = "en-us";
+    /// The folder with misaki's dictionaries: {us,gb}_{gold,silver}.json.
+    std::string dictionaries_dir;
+    /// Optional: the espeak-ng shared library and its data folder, for words in no dictionary.
+    /// Without them such a word comes back with the source "unknown" (and Speak refuses it).
+    std::string espeak_library;
+    std::string espeak_data;
+};
+
+/// Text to phonemes, a port of misaki's English rules (see README). In the text,
+/// "[word](/fəˈnimz/)" gives a word's phonemes, "[word](+1)" or "(-1)", "(0.5)" changes its stress.
+class Phonemizer {
+   public:
+    virtual ~Phonemizer() = default;
+    virtual std::vector<PhonemeToken> Phonemize(std::string_view text) = 0;
+};
+
+std::unique_ptr<Phonemizer> MakePhonemizer(const PhonemizerOptions& options);
+
+/// The tokens' phonemes as one string, as the engine receives them.
+std::string JoinPhonemes(const std::vector<PhonemeToken>& tokens);
+
+// ---------------------------------------------------------------- speech
+
+struct Word {
+    std::string text;
+    double start = 0.0;  // seconds from the start of the audio
+    double end = 0.0;
+};
+
+/// What produced a result: enough for a caller to key a cache on.
+struct Identity {
+    std::string engine;          // "kokoro"
+    std::string engine_version;  // the ONNX Runtime version
+    std::string model;           // the model file's name
+    std::string model_sha256;    // empty when not verified
+    std::string settings;
+    /// The voice and effect, with their revisions: "narrator@2" or "heart@1+deep@1". A text that uses
+    /// marks, skips or voice spans adds what changed the sound: "heart@1+marks@1",
+    /// "heart@1+marks@1+skip@1", "heart@1 | heart@1~george@1:0.35 | parts@1".
+    std::string voice;
+};
+
+/// A word the text asked to be held longer (`<hold>`, below), as it was done.
+struct Hold {
+    std::size_t word = 0;        // its index in Speech::words
+    std::string text;
+    double own_seconds = 0.0;    // its sounding part as the voice said it
+    double seconds = 0.0;        // as it is now
+    /// How many times longer the drawn-out middle of the sound is. By ear, up to about five sounds
+    /// human; seven and more does not.
+    double factor = 1.0;
+    bool clamped = false;        // the text asked for more than kMaxHoldFactor
+};
+inline constexpr double kMaxHoldFactor = 5.0;
+
+/// Words the text skipped (`<skip>`, below), as they were passed over.
+struct Skip {
+    std::string text;            // the skipped words, as written: not said
+    std::string type;            // "hesitant" (a hesitation, then the filler) or "plain" (the filler alone)
+    std::string word;            // the filler: "dah", "tah", "blah" or "yada"
+    int repetitions = 3;
+    /// When `repetitions="auto"` chose the count. A hesitant skip: from its target length (0.85 s +
+    /// 0.075 s a skipped word), less the hesitation, over one repetition's length in this voice. A
+    /// plain skip: 1.8 + 0.4 a skipped word (`exact_repetitions`; no target or repetition length).
+    bool repetitions_auto = false;
+    std::size_t skipped_words = 0;
+    double target_seconds = 0.0;
+    double repetition_seconds = 0.0;
+    double exact_repetitions = 0.0;
+    std::string place;           // "start", "middle" or "end" of the text
+    double start = 0.0;          // when the skip is said: the hesitation's start, or the filler's
+    double end = 0.0;            // the filler's end
+    std::string hesitation;      // "uh"; empty for a plain skip
+    double pause_before_start = 0.0;  // the silence before the hesitation
+    double pause_before_end = 0.0;
+    double hesitation_start = 0.0;
+    double hesitation_end = 0.0;
+    double own_seconds = 0.0;    // the hesitation's sounding part as the voice said it
+    double seconds = 0.0;        // as it is now
+    double factor = 1.0;         // how many times longer its held middle is; never past kMaxSkipHoldFactor
+    double pause_start = 0.0;    // the silence between the hesitation and the filler
+    double pause_end = 0.0;
+    double filler_start = 0.0;
+    double filler_end = 0.0;
+    std::string phonemes;        // what was said: the hesitation's and the filler's, as given to the voice
+};
+/// A skip's hesitation is held to at most four times its own length: three to five passed by ear,
+/// seven and more failed, and "uh" at 4.8 was too near the edge.
+inline constexpr double kMaxSkipHoldFactor = 4.0;
+
+struct Speech {
+    std::vector<float> samples;  // mono, in [-1, 1]
+    int sample_rate = 24000;
+    std::vector<Word> words;     // every word that was spoken, in order
+    std::vector<Hold> holds;     // every held word, in order (a skip's hesitation is in skips)
+    /// Every skip, in order. Its hesitation and filler are not in `words`: those are the words of
+    /// the text as read.
+    std::vector<Skip> skips;
+    std::string phonemes;        // what the engine was given, pieces joined by "\n"
+    Identity identity;
+
+    double Seconds() const { return sample_rate > 0 ? static_cast<double>(samples.size()) / sample_rate : 0.0; }
+};
+
+// ---------------------------------------------------------------- voices
+
+/// A voice of this library's own inventory: what a caller asks for by name. How a voice is made
+/// (which engine, which of its voice files, how it is blended, slowed, filtered) stays inside the
+/// library, so a voice can be remade without its callers changing.
+struct Voice {
+    std::string name;         // "narrator", "heart"
+    std::string gender;       // "female" or "male"
+    std::string accent;       // "american" or "british": also how the text is read
+    std::string description;  // a line on how it sounds
+    /// Changes whenever the voice's sound changes: put it in a cache key.
+    std::string revision;
+};
+
+/// Every voice, in a fixed order.
+const std::vector<Voice>& Voices();
+/// The voice of that name, or null.
+const Voice* FindVoice(std::string_view name);
+
+/// An effect any voice can be spoken with, by name.
+struct Effect {
+    std::string name;  // "deep"
+    std::string description;
+    std::string revision;
+};
+const std::vector<Effect>& Effects();
+
+/// The revisions of what a tag in the text does to the sound (below), raised whenever that sound
+/// changes. In Identity::voice only when the text uses them, so other cached speech stays valid;
+/// a caller that keys its cache before speaking adds them itself.
+inline constexpr char kPartsRevision[] = "1";  // voice spans joined into one clip
+inline constexpr char kMarksRevision[] = "1";  // <hold> and <level>
+inline constexpr char kSkipRevision[] = "1";   // <skip>
+
+struct SpeakOptions {
+    /// A name from Voices().
+    std::string voice;
+    /// On top of the voice's own pace: 1.0 is the voice as it is; larger is faster.
+    double speed = 1.0;
+    /// Empty, or a name from Effects(). Word times stay true to the changed audio.
+    std::string effect;
+    /// Empty, or a name from Voices() mixed into `voice`: the voice playing another person, as a
+    /// reader does when reading someone's words aloud. `like_share` of it, 0 < share < 1; 0 picks
+    /// DefaultLikeShare. See docs/voice-imitation.md.
+    std::string like;
+    double like_share = 0.0;
+};
+
+/// How much of another person's voice a reader takes on when none is given: enough to be heard
+/// as someone else, chosen by ear: 35% for a person of the other sex, 50%
+/// for one of the same sex, whose voice is nearer the reader's own.
+inline constexpr double kLikeShareOtherSex = 0.35;
+inline constexpr double kLikeShareSameSex = 0.50;
+/// kLikeShareSameSex or kLikeShareOtherSex, by the two voices' gender. Throws on an unknown name.
+double DefaultLikeShare(std::string_view voice, std::string_view like);
+
+/// A text can give a span of itself to another person, the way a reader takes on someone's voice
+/// to read their words:
+///
+///   What did the note say? <voice like="george" share="0.35">Water the roses.</voice> Yes.
+///
+/// In a tag: `like` mixes a voice from Voices() into the call's voice (SpeakOptions::like),
+/// `share` of it (DefaultLikeShare when left out); `name` speaks the span in another voice altogether; `effect` is a name from Effects(),
+/// or "none"; `speed` is on top of the call's speed. What a tag leaves out is the call's own.
+/// Speak says the spans one after another in one clip: a short pause where the voice changes,
+/// each span as loud as the text in the call's own voice, word times across the whole clip. Spans
+/// do not nest. The text filters leave the tags as they are, and the check does not hear them.
+struct VoicePart {
+    std::string text;
+    SpeakOptions options;
+};
+/// The text's spans and the voice of each, in order; one part, the whole text, with no tags.
+std::vector<VoicePart> SplitVoiceParts(std::string_view text, const SpeakOptions& options);
+/// The silence Speak puts where the voice changes.
+inline constexpr double kVoiceChangePauseSeconds = 0.25;
+
+/// Marks change how part of a text sounds without splitting it: the voice says the whole text in
+/// one pass, words joined as they would be, and the marks then change the sound it made.
+///
+///   She was late, <level from="0.8"><hold seconds="0.55">uh</hold> [dadada](/dˌʌdˌʌdˈʌ/),</level> and tired.
+///
+/// `<hold seconds="S">word</hold>` holds one word until its sounding part lasts S seconds: only
+/// that sound is lengthened, in place, one voice period at a time, so it keeps the voice's own
+/// movement and its joins with the words around it. Never more than kMaxHoldFactor times: past
+/// that the hold is clamped, and Speech::holds says so. A hold of less than the word's own length
+/// leaves it as it is. `<level from="G" to="H">...</level>` scales the span's words by a gain going
+/// from G to H (H left out: G throughout), eased in and out. A hold may sit inside a level, and
+/// both inside a voice span; a mark does not hold another of its own kind. Word times stay true:
+/// words after a hold move later. The text filters leave the tags as they are, and the check does
+/// not hear them.
+///
+///   Tell him that that path has reopened <skip word="dah">in the North-East; and that</skip> she has finished.
+///
+/// `<skip type="hesitant|plain" word="dah|tah|blah|yada" repetitions="auto|N">words</skip>`
+/// passes over the words the way a reader does: they are not said; a hesitation ("uh" held in
+/// place) and then a quick filler are said in their place. The library owns how;
+/// the rules were chosen by ear:
+///   - hesitant: the reader looks for where to resume, so a hesitation, then the filler; plain:
+///     the filler alone. With no `type`, a skip at the start or end of the text is plain, one in
+///     the middle hesitant.
+///   - 0.2 s of silence, the hesitation "uh" (/ˈʌː/) held to 0.55 s, 0.2 s of silence, the filler: the
+///     only one; never "er" or "ah"; never past kMaxSkipHoldFactor.
+///   - the fillers, one quick run each: dah /dˌʌdˌʌdˈʌ/, tah /tˌʌtˌʌtˈɑ/, blah /blˈʌblʌblʌ/ (first
+///     strongest, fading from 0.8 to 0.5), yada /jˌɑdəjˌɑdəjˈɑdə/ (or "yada, yada-yada").
+///   - the filler muttered: said on its own at about 0.17 s a syllable and half the reading's level
+///     (chosen by ear); the hesitation at 0.8 of the reading;
+///   - said in the reader's own voice: inside a <voice like> span the
+///     blend stops for the skip.
+///   - `repetitions`: the filler's repetitions; "auto" (the default) follows the skipped words'
+///     count: hesitant, with the voice, three to five (AutoRepetitionsFor in src/skip_tags.h);
+///     plain, two to five (PlainAutoRepetitionsFor).
+///   - a skip at the end closes the sentence.
+///   - every draw is seeded by the voice, the text and the skip's place in it.
+/// Speech::skips reports each, with its times.
+///
+/// A speech engine. Another engine implements these two and is added to src/engines.cc.
+class Synthesizer {
+   public:
+    virtual ~Synthesizer() = default;
+    virtual Speech Speak(std::string_view text, const SpeakOptions& options) = 0;
+    /// Speaks phonemes as given (at most 510), with no text step. `words` is then empty.
+    virtual Speech SpeakPhonemes(std::string_view phonemes, const SpeakOptions& options) = 0;
+    virtual Identity GetIdentity() const = 0;
+};
+
+struct SynthesizerOptions {
+    /// Which engine: a name from Engines().
+    std::string engine = "kokoro";
+    /// The model file, the folder of the engine's voice files, and the dictionaries folder.
+    std::string model_path;
+    std::string voices_dir;
+    std::string dictionaries_dir;
+    std::string espeak_library;
+    std::string espeak_data;
+    /// Hash the model file when loading and fill Identity::model_sha256.
+    bool verify_model = true;
+    /// Threads for inference; 0 picks min(4, cores).
+    int threads = 0;
+};
+
+std::vector<std::string> Engines();
+std::unique_ptr<Synthesizer> MakeSynthesizer(const SynthesizerOptions& options);
+
+// ---------------------------------------------------------------- files to fetch
+
+struct FileInfo {
+    std::string name;    // "kokoro", "voice:af_heart", "dictionaries", "espeak"
+    std::string path;    // where it goes under the data folder
+    std::string url;
+    std::string sha256;
+    std::string licence;
+};
+
+const std::vector<FileInfo>& KnownFiles();
+/// $TTS_DATA_DIR, else ~/.cache/tts.
+std::string DefaultDataDir();
+std::string Sha256File(const std::string& path);
+
+// ---------------------------------------------------------------- output
+
+/// A WAV file's bytes: 16-bit PCM, or 32-bit float samples as they came from the engine.
+std::string ToWav(const Speech& speech, bool float32 = false);
+/// {"seconds", "sample_rate", "words": [{"text", "start", "end"}], "phonemes", "identity"}.
+std::string ToJson(const Speech& speech);
+/// One cue per word.
+std::string ToWebVtt(const Speech& speech);
+
+}  // namespace tts
+
+#endif  // TTS_TTS_H_

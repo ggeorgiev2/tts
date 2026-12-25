@@ -1,0 +1,5 @@
+build --compilation_mode=opt
+build --incompatible_strict_action_env
+test --test_output=errors
+# Model tests download the pinned model and voices on first use; skip them with --config=nomodel.
+test:nomodel --test_tag_filters=-model

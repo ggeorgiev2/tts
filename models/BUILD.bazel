@@ -1,0 +1,103 @@
+# The pinned Kokoro model, voices and dictionaries as Bazel targets. A file is downloaded only
+# when a target that names it is built. Hashes and sources are in MODULE.bazel.
+package(default_visibility = ["//visibility:public"])
+
+alias(
+    name = "kokoro",
+    actual = "@kokoro_model//file",
+)
+
+VOICES = [
+    "af_alloy",
+    "af_aoede",
+    "af_bella",
+    "af_heart",
+    "af_jessica",
+    "af_kore",
+    "af_nicole",
+    "af_nova",
+    "af_river",
+    "af_sarah",
+    "af_sky",
+    "am_adam",
+    "am_echo",
+    "am_eric",
+    "am_fenrir",
+    "am_liam",
+    "am_michael",
+    "am_onyx",
+    "am_puck",
+    "am_santa",
+    "bf_alice",
+    "bf_emma",
+    "bf_isabella",
+    "bf_lily",
+    "bm_daniel",
+    "bm_fable",
+    "bm_george",
+    "bm_lewis",
+]
+
+[
+    alias(
+        name = voice,
+        actual = "@kokoro_voice_%s//file" % voice,
+    )
+    for voice in VOICES
+]
+
+filegroup(
+    name = "voices",
+    srcs = VOICES,
+)
+
+alias(
+    name = "dictionaries",
+    actual = "@misaki//:dictionaries",
+)
+
+# The word counts the text filters split handles and web addresses with.
+alias(
+    name = "words",
+    actual = "@wordsegment//:words",
+)
+
+alias(
+    name = "words_unigrams",
+    actual = "@wordsegment//:wordsegment/unigrams.txt",
+)
+
+alias(
+    name = "espeak_library",
+    actual = "@espeakng//:library",
+)
+
+alias(
+    name = "espeak_data",
+    actual = "@espeakng//:data",
+)
+
+# Every voice in one folder, as SynthesizerOptions::voices_dir wants it (each pinned voice is
+# otherwise in a folder of its own): models/voices/<name>.bin.
+genrule(
+    name = "voices_folder",
+    srcs = VOICES,
+    outs = ["voices/%s.bin" % voice for voice in VOICES],
+    cmd = "for f in $(SRCS); do cp $$f $(RULEDIR)/voices/; done",
+)
+
+# One file of each folder, for a caller that finds the folder from it (rlocationpath).
+alias(
+    name = "voices_folder_af_heart",
+    actual = "voices/af_heart.bin",
+)
+
+alias(
+    name = "us_gold",
+    actual = "@misaki//:misaki/data/us_gold.json",
+)
+
+alias(
+    name = "espeak_phontab",
+    actual = "@espeakng//:espeakng_loader/espeak-ng-data/phontab",
+)

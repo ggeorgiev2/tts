@@ -1,0 +1,452 @@
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
+load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
+load("//tools:tts_static.bzl", "tts_static")
+
+_COPTS = [
+    "-std=c++20",
+    "-Wall",
+    "-Wextra",
+]
+
+_G2P_DATA = [
+    "//models:dictionaries",
+    "//models:espeak_data",
+    "//models:espeak_library",
+]
+
+_G2P_ENV = {
+    "TTS_TEST_ESPEAK_LIBRARY": "$(rlocationpath //models:espeak_library)",
+    "TTS_TEST_ESPEAK_PHONTAB": "$(rlocationpath @espeakng//:espeakng_loader/espeak-ng-data/phontab)",
+    "TTS_TEST_US_GOLD": "$(rlocationpath @misaki//:misaki/data/us_gold.json)",
+}
+
+_MODEL_DATA = _G2P_DATA + [
+    "//models:kokoro",
+    "//models:voices_folder",
+    "//models:voices_folder_af_heart",
+]
+
+_MODEL_ENV = _G2P_ENV | {
+    "TTS_TEST_MODEL": "$(rlocationpath //models:kokoro)",
+    # A file of the folder with every voice file: the tests take its folder.
+    "TTS_TEST_VOICE": "$(rlocationpath //models:voices_folder_af_heart)",
+}
+
+# The text filters: the text on the page turned into the text an engine reads. No engine, no
+# model. Its interface is include/tts/text.h and the composable filter headers beside it.
+cc_library(
+    name = "text",
+    srcs = [
+        "src/filter/engine.cc",
+        "src/filter/engine.h",
+        "src/filter/factory.cc",
+        "src/filter/pipeline.cc",
+        "src/filter/pronounce.cc",
+        "src/filter/regex.cc",
+        "src/filter/regex.h",
+        "src/filter/restore.cc",
+        "src/filter/surface.cc",
+        "src/filter/words.cc",
+        "src/filter/words.h",
+        "src/segment.cc",
+        "src/text.cc",
+        "src/text_internal.h",
+        "src/mark_tags.h",
+        "src/voice_tags.h",
+    ],
+    hdrs = [
+        "include/tts/filter.h",
+        "include/tts/filter_factory.h",
+        "include/tts/filter_pipeline.h",
+        "include/tts/restore.h",
+        "include/tts/text.h",
+    ],
+    copts = _COPTS,
+    implementation_deps = [
+        "@nlohmann_json//:json",
+        "@pcre2",
+    ],
+    includes = [
+        "include",
+        "src",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+# The library. Its interface is include/tts/tts.h; ONNX Runtime and nlohmann_json are
+# implementation details and do not reach a caller's include path.
+cc_library(
+    name = "tts",
+    srcs = [
+        "src/effects.cc",
+        "src/engines.cc",
+        "src/espeak.cc",
+        "src/g2p_en.cc",
+        "src/hold.cc",
+        "src/internal.h",
+        "src/kokoro.cc",
+        "src/kokoro_vocab.inc",
+        "src/mark_tags.h",
+        "src/skip_tags.h",
+        "src/models.cc",
+        "src/numbers.cc",
+        "src/output.cc",
+        "src/parts.cc",
+        "src/utf.cc",
+        "src/voice_tags.h",
+        "src/voices.cc",
+        "src/word_text.h",
+    ],
+    hdrs = ["include/tts/tts.h"],
+    copts = _COPTS,
+    implementation_deps = [
+        "@nlohmann_json//:json",
+        "@onnxruntime",
+        "@rubberband//:upstream_dsp",
+        "@rubberband//:upstream_headers",
+    ],
+    includes = ["include"],
+    linkopts = select({
+        "@platforms//os:linux": ["-ldl"],
+        "//conditions:default": [],
+    }),
+    visibility = ["//visibility:public"],
+)
+
+# The check: speech heard back by stt (github.com/ggeorgiev2/stt) and compared with its text.
+# Its interface is include/tts/check.h.
+cc_library(
+    name = "check",
+    srcs = [
+        "src/check.cc",
+        "src/internal.h",
+        "src/mark_tags.h",
+        "src/voice_tags.h",
+    ],
+    hdrs = ["include/tts/check.h"],
+    copts = _COPTS,
+    implementation_deps = ["@nlohmann_json//:json"],
+    includes = ["include"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":tts",
+        "@stt",
+    ],
+)
+
+# For this repository's tests: the library plus its internal header.
+cc_library(
+    name = "tts_internal",
+    testonly = True,
+    hdrs = [
+        "src/internal.h",
+        "src/mark_tags.h",
+        "src/skip_tags.h",
+        "src/word_text.h",
+    ],
+    copts = _COPTS,
+    includes = ["src"],
+    deps = [":tts"],
+)
+
+# One archive of the public libraries and everything they link, for a prebuilt release tarball.
+tts_static(
+    name = "tts_static",
+    out = "libtts_static.a",
+    deps = [
+        ":check",
+        ":text",
+        ":tts",
+    ],
+)
+
+# Pack this host's CLI binaries and static library as a GitHub Release tarball.
+#   bazel run -c opt //:publish_release
+#   bazel run -c opt //:publish_release -- --dry-run --tag v0.1.0
+sh_binary(
+    name = "publish_release",
+    srcs = ["//tools:publish_release.sh"],
+    data = [
+        ":text_cli",
+        ":tts_cli",
+        ":tts_static",
+        "include/tts/check.h",
+        "include/tts/filter.h",
+        "include/tts/filter_factory.h",
+        "include/tts/filter_pipeline.h",
+        "include/tts/restore.h",
+        "include/tts/text.h",
+        "include/tts/tts.h",
+        "MODULE.bazel",
+        "@onnxruntime",
+        "@onnxruntime//:LICENSE",
+        "@onnxruntime//:ThirdPartyNotices.txt",
+        "@rubberband//:COPYING",
+        "@stt",
+        "@stt//:include/stt/stt.h",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+# The command-line tool: `bazel run //:tts_cli -- help`.
+cc_binary(
+    name = "tts_cli",
+    srcs = [
+        "app/main.cc",
+        "app/text_ops.h",
+    ],
+    copts = _COPTS,
+    visibility = ["//visibility:public"],
+    deps = [
+        ":check",
+        ":text",
+        ":tts",
+        "@nlohmann_json//:json",
+        "@stt",
+    ],
+)
+
+# The text filters alone: `bazel run //:text_cli -- help`. No engine and no model.
+cc_binary(
+    name = "text_cli",
+    srcs = [
+        "app/text_main.cc",
+        "app/text_ops.h",
+    ],
+    copts = _COPTS,
+    visibility = ["//visibility:public"],
+    deps = [
+        ":text",
+        "@nlohmann_json//:json",
+    ],
+)
+
+# Compares this library's phonemes with a file of reference phonemes from the Python stack.
+cc_binary(
+    name = "g2p_compare",
+    testonly = True,
+    srcs = ["test/g2p_compare.cc"],
+    copts = _COPTS,
+    deps = [
+        ":tts",
+        "@nlohmann_json//:json",
+    ],
+)
+
+# --- Tests that load no model ---
+
+cc_test(
+    name = "text_test",
+    size = "small",
+    srcs = ["test/text_test.cc"],
+    copts = _COPTS,
+    data = [
+        "test/text_cases.jsonl",
+        "//models:words",
+        "//models:words_unigrams",
+    ],
+    env = {"TTS_TEST_WORDS": "$(rlocationpath //models:words_unigrams)"},
+    deps = [
+        ":text",
+        "@googletest//:gtest_main",
+        "@nlohmann_json//:json",
+    ],
+)
+
+cc_test(
+    name = "filter_test",
+    size = "small",
+    srcs = [
+        "test/filter_test.cc",
+        "test/restore_test.cc",
+    ],
+    copts = _COPTS,
+    data = [
+        "//models:words",
+        "//models:words_unigrams",
+    ],
+    env = {"TTS_TEST_WORDS": "$(rlocationpath //models:words_unigrams)"},
+    deps = [
+        ":text",
+        "@googletest//:gtest_main",
+    ],
+)
+
+
+cc_test(
+    name = "g2p_test",
+    size = "small",
+    srcs = ["test/g2p_test.cc"],
+    copts = _COPTS,
+    data = _G2P_DATA + [
+        "test/g2p_cases.jsonl",
+        "@espeakng//:espeakng_loader/espeak-ng-data/phontab",
+        "@misaki//:misaki/data/us_gold.json",
+    ],
+    env = _G2P_ENV,
+    deps = [
+        ":tts",
+        "@googletest//:gtest_main",
+        "@nlohmann_json//:json",
+    ],
+)
+
+cc_test(
+    name = "effects_test",
+    size = "small",
+    srcs = ["test/effects_test.cc"],
+    copts = _COPTS,
+    deps = [
+        ":tts_internal",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "parts_test",
+    size = "small",
+    srcs = ["test/parts_test.cc"],
+    copts = _COPTS,
+    deps = [
+        ":tts_internal",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "hold_test",
+    size = "small",
+    srcs = ["test/hold_test.cc"],
+    copts = _COPTS,
+    deps = [
+        ":tts_internal",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "skip_test",
+    size = "small",
+    srcs = ["test/skip_test.cc"],
+    copts = _COPTS,
+    deps = [
+        ":tts_internal",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "timing_test",
+    size = "small",
+    srcs = ["test/timing_test.cc"],
+    copts = _COPTS,
+    deps = [
+        ":tts_internal",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "models_test",
+    size = "small",
+    srcs = ["test/models_test.cc"],
+    copts = _COPTS,
+    data = ["MODULE.bazel"],
+    deps = [
+        ":tts",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# --- Tests that speak with the pinned Kokoro model (325 MB, fetched once) ---
+
+cc_test(
+    name = "speak_test",
+    size = "medium",
+    timeout = "long",  # many sentences through the real model, on a busy machine
+    srcs = ["test/speak_test.cc"],
+    copts = _COPTS,
+    data = _MODEL_DATA + [
+        "@espeakng//:espeakng_loader/espeak-ng-data/phontab",
+        "@misaki//:misaki/data/us_gold.json",
+    ],
+    env = _MODEL_ENV,
+    tags = ["model"],
+    deps = [
+        ":tts",
+        "@googletest//:gtest_main",
+        "@nlohmann_json//:json",
+    ],
+)
+
+cc_test(
+    name = "check_test",
+    size = "medium",
+    srcs = ["test/check_test.cc"],
+    copts = _COPTS,
+    data = _MODEL_DATA + [
+        "@espeakng//:espeakng_loader/espeak-ng-data/phontab",
+        "@misaki//:misaki/data/us_gold.json",
+        "@stt//models:tiny.en",
+    ],
+    env = _MODEL_ENV | {"TTS_TEST_STT_MODEL": "$(rlocationpath @stt//models:tiny.en)"},
+    tags = ["model"],
+    deps = [
+        ":check",
+        ":text",
+        "@googletest//:gtest_main",
+        "@nlohmann_json//:json",
+    ],
+)
+
+# The command-line tool, and its speech heard back by stt (github.com/ggeorgiev2/stt).
+sh_test(
+    name = "cli_test",
+    size = "medium",
+    srcs = ["test/cli_test.sh"],
+    data = _MODEL_DATA + [
+        ":text_cli",
+        ":tts_cli",
+        "//models:words",
+        "//models:words_unigrams",
+        "@espeakng//:espeakng_loader/espeak-ng-data/phontab",
+        "@misaki//:misaki/data/us_gold.json",
+        "@stt//:stt_cli",
+        "@stt//models:tiny.en",
+    ],
+    env = _MODEL_ENV | {
+        "TTS_TEST_STT": "$(rlocationpath @stt//:stt_cli)",
+        "TTS_TEST_STT_MODEL": "$(rlocationpath @stt//models:tiny.en)",
+        "TTS_TEST_WORDS": "$(rlocationpath //models:words_unigrams)",
+    },
+    tags = ["model"],
+)
+
+# Dry-run publish: tarball layout, checksum, standalone CLI, library link, and git tag checks.
+sh_test(
+    name = "publish_release_test",
+    size = "small",
+    srcs = ["test/publish_release_test.sh"],
+    data = [
+        ":publish_release",
+        ":text_cli",
+        ":tts_cli",
+        ":tts_static",
+        "include/tts/check.h",
+        "include/tts/filter.h",
+        "include/tts/filter_factory.h",
+        "include/tts/filter_pipeline.h",
+        "include/tts/restore.h",
+        "include/tts/text.h",
+        "include/tts/tts.h",
+        "//tools:merge_archives.py",
+        "//tools:merge_archives_test.py",
+        "@onnxruntime",
+        "@onnxruntime//:LICENSE",
+        "@onnxruntime//:ThirdPartyNotices.txt",
+        "@rubberband//:COPYING",
+        "@stt",
+        "@stt//:include/stt/stt.h",
+    ],
+)
