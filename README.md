@@ -177,7 +177,9 @@ as phonemes is compared by how those phonemes sound. For audio changed after it 
   part of speech ("that", "lives", "records", "in" as an adverb) follow rules and sometimes differ.
 - Speed on an M1: about 3.4 s for 7.75 s of speech when the machine is idle.
 
-## Licences of what it uses
+## Licences
+
+The source of tts is under the MIT licence (`LICENSE`). What it uses keeps its own:
 
 PCRE2: BSD-3-Clause. wordsegment's word counts and the ported code: Apache-2.0. stt and what it
 uses (whisper.cpp, MIT): see its README. ONNX Runtime: MIT. Kokoro model and voices: Apache-2.0. misaki dictionaries and the ported rules:
@@ -189,7 +191,7 @@ never linked. Without it a word in no dictionary is an error, not a silent gap.
 program under GPL terms (version 2 or later) with its complete source or a written offer of it, unless
 a commercial Rubber Band licence is bought. Use on one's own machines, with nothing given to others,
 asks for none of this. `text_cli` does not link it. A release tarball carries the licence texts of
-Rubber Band and ONNX Runtime in `licenses/`; it carries none for tts itself, which has no licence yet.
+Rubber Band and ONNX Runtime in `licenses/`; the one of tts itself is `LICENSE` here.
 
 ## Left out
 
