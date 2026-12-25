@@ -185,6 +185,7 @@ sh_binary(
         "@rubberband//:COPYING",
         "@stt",
         "@stt//:include/stt/stt.h",
+        "//tools:upload_missing.sh",
     ],
     visibility = ["//visibility:public"],
 )
@@ -449,4 +450,12 @@ sh_test(
         "@stt",
         "@stt//:include/stt/stt.h",
     ],
+)
+
+# Uploading a release: only what is missing is added.
+sh_test(
+    name = "upload_missing_test",
+    size = "small",
+    srcs = ["test/upload_missing_test.sh"],
+    data = ["//tools:upload_missing.sh"],
 )
