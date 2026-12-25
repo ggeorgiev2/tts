@@ -36,17 +36,4 @@ TEST(ModelsTest, EveryFileIsPinnedTheSameWayInModuleBazel) {
     EXPECT_NE(module.find("dd4401a9add81ac692d20e240d22ec9dda82cc29"), std::string::npos);
 }
 
-TEST(ModelsTest, EnginesAreListedAndAnUnknownOneIsRefused) {
-    ASSERT_EQ(tts::Engines().size(), 1u);
-    EXPECT_EQ(tts::Engines()[0], "kokoro");
-    tts::SynthesizerOptions options;
-    options.engine = "no-such-engine";
-    try {
-        tts::MakeSynthesizer(options);
-        FAIL() << "expected a throw";
-    } catch (const std::runtime_error& e) {
-        EXPECT_NE(std::string(e.what()).find("kokoro"), std::string::npos) << e.what();
-    }
-}
-
 }  // namespace

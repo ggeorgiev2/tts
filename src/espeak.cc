@@ -3,7 +3,7 @@
 //
 // Called the way the Python stack calls it (phonemizer's EspeakBackend with stress marks, kept
 // punctuation and "^" as the tie), so the same word gets the same phonemes.
-#include "internal.h"
+#include "espeak.h"
 
 #include <dlfcn.h>
 #include <unistd.h>

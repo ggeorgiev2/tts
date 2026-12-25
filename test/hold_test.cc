@@ -1,6 +1,6 @@
 // A held word and a quieter span, on a made sound (no model): the hold's length, its cap, that the
 // voice's pitch stays, that it joins without a click, and how mark tags are read.
-#include "internal.h"
+#include "hold.h"
 #include "mark_tags.h"
 
 #include <gtest/gtest.h>

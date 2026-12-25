@@ -1,6 +1,6 @@
 // The rules of a <skip> (no model): its place, its type, the draws, the fillers, and the marks it
-// becomes. What it sounds like is in speak_test.
-#include "internal.h"
+// becomes. What it sounds like is in test/voice.
+#include "hold.h"
 #include "mark_tags.h"
 #include "skip_tags.h"
 
@@ -196,6 +196,13 @@ TEST(SkipTest, AHesitationIsNeverHeldPastFourTimes) {
         tts::internal::HoldSound(&x, kRate, 0.2, 0.35, 3.0, 7u, tts::kMaxSkipHoldFactor);
     EXPECT_LE(held.factor, tts::kMaxSkipHoldFactor + 1e-9);
     EXPECT_GT(held.factor, 3.5);
+}
+
+// The library's own attribute on a level is not the caller's.
+TEST(SkipTest, ALevelsSkipAttributeIsRefused) {
+    EXPECT_THROW(tts::internal::RefuseSkipLevels("Gone <level from=\"0.8\" skip=\"0\">far away</level> now."),
+                 std::runtime_error);
+    EXPECT_NO_THROW(tts::internal::RefuseSkipLevels("Gone <level from=\"0.8\">far away</level> now."));
 }
 
 }  // namespace

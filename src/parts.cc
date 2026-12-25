@@ -64,22 +64,6 @@ SpeakOptions Apply(const internal::VoiceTag &tag, const SpeakOptions &call) {
   return options;
 }
 
-} // namespace
-
-double DefaultLikeShare(std::string_view voice, std::string_view like) {
-  const Voice *reader = FindVoice(voice);
-  const Voice *played = FindVoice(like);
-  if (reader == nullptr || played == nullptr) {
-    throw std::runtime_error("no voice named `" +
-                             std::string(reader == nullptr ? voice : like) +
-                             "`");
-  }
-  return reader->gender == played->gender ? kLikeShareSameSex
-                                          : kLikeShareOtherSex;
-}
-
-namespace {
-
 bool SameVoice(const SpeakOptions &a, const SpeakOptions &b) {
   return a.voice == b.voice && a.like == b.like &&
          a.like_share == b.like_share && a.effect == b.effect &&

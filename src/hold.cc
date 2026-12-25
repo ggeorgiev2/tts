@@ -1,6 +1,6 @@
 // A word held longer, and a span made quieter: changes to the sound the engine made, after it
 // made it. See Hold in tts.h.
-#include "internal.h"
+#include "hold.h"
 
 #include <algorithm>
 #include <cmath>
