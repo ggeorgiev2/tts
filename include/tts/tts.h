@@ -122,7 +122,9 @@ struct Skip {
 inline constexpr double kMaxSkipHoldFactor = 4.0;
 
 struct Speech {
-    std::vector<float> samples;  // mono, in [-1, 1]
+    /// Mono, in [-1, 1]. The silence around the speech is trimmed: it starts 50 ms before the first
+    /// sound and ends 50 ms after the last one has faded out (kEdgesRevision).
+    std::vector<float> samples;
     int sample_rate = 24000;
     std::vector<Word> words;     // every word that was spoken, in order
     std::vector<Hold> holds;     // every held word, in order (a skip's hesitation is in skips)
@@ -167,6 +169,7 @@ const std::vector<Effect>& Effects();
 /// a caller that keys its cache before speaking adds them itself.
 inline constexpr char kPartsRevision[] = "1";  // voice spans joined into one clip
 inline constexpr char kMarksRevision[] = "1";  // <hold> and <level>
+inline constexpr char kEdgesRevision[] = "1";  // silence before and after the speech trimmed
 inline constexpr char kSkipRevision[] = "2";   // <skip> (2: fillers at the reading level; skips in the blend)
 
 struct SpeakOptions {
