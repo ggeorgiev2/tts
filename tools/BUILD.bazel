@@ -3,6 +3,7 @@ exports_files([
     "merge_archives.py",
     "merge_archives_test.py",
     "publish_release.sh",
+    "upload_missing.sh",
     "stt_prebuilt.bzl",
     "tts_static.bzl",
 ])
