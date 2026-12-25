@@ -248,7 +248,9 @@ TEST(SpeakTest, ASkipAtTheEndIsPlainAndClosesTheSentence) {
     EXPECT_GT(speech.skips[0].filler_start, speech.words.back().end - 1e-6);
 }
 
-TEST(SpeakTest, InsideAnotherPersonsVoiceTheSkipIsTheReadersOwn) {
+// Inside another person's voice the reader keeps playing them through the skip: the skip is in
+// the blend, said differently from the reader's own voice.
+TEST(SpeakTest, InsideAnotherPersonsVoiceTheSkipIsInTheBlend) {
     const std::string text =
         "Tell him that that path has reopened <skip word=\"dah\">in the North-East; and that</skip> she has "
         "planted seven roses.";
@@ -259,15 +261,17 @@ TEST(SpeakTest, InsideAnotherPersonsVoiceTheSkipIsTheReadersOwn) {
     ASSERT_EQ(own.skips.size(), 1u);
     ASSERT_EQ(blend.skips.size(), 1u);
     EXPECT_EQ(blend.skips[0].hesitation, own.skips[0].hesitation);
-    EXPECT_NEAR(blend.skips[0].end - blend.skips[0].start, own.skips[0].end - own.skips[0].start, 1e-3);
     const auto from = [](const tts::Speech& s) { return static_cast<long>(std::lround(s.skips[0].start * s.sample_rate)); };
-    const long n = static_cast<long>(std::lround((own.skips[0].end - own.skips[0].start) * own.sample_rate)) - 2;
+    const long n = static_cast<long>(std::lround(std::min(own.skips[0].end - own.skips[0].start,
+                                                          blend.skips[0].end - blend.skips[0].start) *
+                                                 own.sample_rate)) - 2;
     ASSERT_GT(n, 1000);
+    long same = 0;
     for (long i = 0; i < n; ++i) {
-        ASSERT_EQ(blend.samples[static_cast<std::size_t>(from(blend) + i)],
-                  own.samples[static_cast<std::size_t>(from(own) + i)])
-            << i;
+        same += blend.samples[static_cast<std::size_t>(from(blend) + i)] ==
+                own.samples[static_cast<std::size_t>(from(own) + i)];
     }
+    EXPECT_LT(same, n / 2);
     // Around it the voice is the blend.
     EXPECT_NE(blend.samples, own.samples);
     EXPECT_EQ(blend.words.size(), own.words.size());
@@ -283,9 +287,10 @@ double RmsBetween(const tts::Speech& speech, double from, double to) {
 double Db(double ratio) { return 20.0 * std::log10(ratio); }
 }  // namespace
 
-// The mutter: every filler at about 0.17 s a syllable (yada has two to a repetition) and about
-// 9 dB under the reading, two skips in one text each said so, and no word ending in a pause.
-TEST(SpeakTest, EachFillerIsMutteredBySyllableUnderTheReading) {
+// Every filler at the reading's level: a plain one muttered at about 0.17 s a syllable (yada has
+// two to a repetition), a hesitant one at the voice's own pace; two skips in one text each said
+// so, and no word ending in a pause.
+TEST(SpeakTest, EachFillerIsSaidAtTheReadingsLevel) {
     for (const char* word : {"dah", "blah", "yada"}) {
         const std::string text = std::string("Tell the gardener and all his friends that path has gone <skip word=\"") + word +
                                  "\" repetitions=\"3\">in the North-East and that</skip> she has carried eight baskets, "
@@ -304,12 +309,17 @@ TEST(SpeakTest, EachFillerIsMutteredBySyllableUnderTheReading) {
             const int syllables = skip.repetitions * (skip.word == "yada" ? 2 : 1);
             const double pace = (skip.filler_end - skip.filler_start) / syllables;
             const bool comma = skip.phonemes.find(',') != std::string::npos;
-            // A comma's pause inside "yada, yada-yada" is not a syllable: it may lengthen the span.
-            EXPECT_GE(pace, 0.14) << skip.word;
-            EXPECT_LE(pace, comma ? 0.30 : 0.21) << skip.word;
+            if (skip.type == "plain") {
+                // A comma's pause inside "yada, yada-yada" is not a syllable: it may lengthen the span.
+                EXPECT_GE(pace, 0.14) << skip.word;
+                EXPECT_LE(pace, comma ? 0.30 : 0.21) << skip.word;
+            } else {
+                EXPECT_GE(pace, 0.08) << skip.word;
+                EXPECT_LE(pace, 0.35) << skip.word;
+            }
             const double under = Db(RmsBetween(speech, skip.filler_start, skip.filler_end) / reading);
-            EXPECT_LT(under, -4.0) << skip.word << " " << under;
-            EXPECT_GT(under, skip.word == "blah" ? -22.0 : -18.0) << skip.word << " " << under;
+            EXPECT_GT(under, -4.0) << skip.word << " " << under;
+            EXPECT_LT(under, 2.0) << skip.word << " " << under;
             // The word before the skip ends where the skip (its pause, or the filler) starts.
             for (const tts::Word& w : speech.words) {
                 if (w.start < skip.start) {
@@ -505,6 +515,65 @@ TEST(SpeakTest, OutputFormats) {
     EXPECT_EQ(json.at("words")[0].at("text"), "Nothing");
     EXPECT_EQ(json.at("identity").at("engine"), "kokoro");
     EXPECT_EQ(tts::ToWebVtt(speech).substr(0, 6), "WEBVTT");
+}
+
+// A fingerprint of samples as 16-bit PCM (FNV-1a over the little-endian bytes): the same as the
+// fingerprint of a 16-bit WAV of them.
+std::uint64_t Fingerprint(const std::vector<float>& samples) {
+    std::uint64_t h = 1469598103934665603ull;
+    for (float v : samples) {
+        const auto q = static_cast<std::int16_t>(std::lround(std::clamp(v, -1.0f, 1.0f) * 32767.0f));
+        for (int k = 0; k < 2; ++k) {
+            h ^= static_cast<std::uint8_t>((q >> (8 * k)) & 0xff);
+            h *= 1099511628211ull;
+        }
+    }
+    return h;
+}
+
+// Pinned (see README, "Pinned sounds"): a plain skip at the end of a span in another person's
+// voice: dah five times, muttered, in the blend, at the reading's loudness.
+TEST(SpeakTest, PinnedPlainSkipAtTheEndOfAnotherPersonsVoice) {
+    const std::string text =
+        "What did the keeper ask you to do? <voice like=\"george\" share=\"0.35\">He asked me to walk down to "
+        "the harbour and find out from the ferryman whether the last boat had left, and if it had, <skip "
+        "type=\"plain\" word=\"dah\" repetitions=\"5\">to come straight back before the lamps were lit.</skip>"
+        "</voice>";
+    const tts::Speech speech = Shared().Speak(text, Voice("bella"));
+    ASSERT_EQ(speech.skips.size(), 1u);
+    const tts::Skip& skip = speech.skips[0];
+    EXPECT_EQ(skip.type, "plain");
+    EXPECT_EQ(skip.word, "dah");
+    EXPECT_EQ(skip.repetitions, 5);
+    EXPECT_EQ(skip.phonemes, "dˌʌdˌʌdˌʌdˌʌdˈʌ");
+    const double pace = (skip.filler_end - skip.filler_start) / 5;
+    EXPECT_NEAR(pace, 0.18, 0.03);
+    const double level = Db(RmsBetween(speech, skip.filler_start, skip.filler_end) /
+                            RmsBetween(speech, std::max(0.0, skip.start - 2.0), skip.start));
+    EXPECT_NEAR(level, 0.0, 4.0);
+    EXPECT_EQ(speech.samples.size(), 238979u);
+    EXPECT_EQ(Fingerprint(speech.samples), 6111022875153468622ull);
+}
+
+// Pinned (see README, "Pinned sounds"): a hesitant skip of yada three times in another person's
+// voice: a pause, "uh" held to 0.55 s, a pause, then the whole run as the voice says it alone, its
+// first yada at full stress, at the reading's loudness.
+TEST(SpeakTest, PinnedHesitantSkipOfYadaInAnotherPersonsVoice) {
+    const std::string text =
+        "What were you told to say when the ferry left? <voice like=\"george\" share=\"0.35\">\"Tell the keeper "
+        "that the ferry has gone <skip type=\"hesitant\" word=\"yada\" repetitions=\"3\">past the lighthouse and "
+        "out towards the open sea, and that</skip> it will not come back tonight.\"</voice>";
+    const tts::Speech speech = Shared().Speak(text, Voice("bella"));
+    ASSERT_EQ(speech.skips.size(), 1u);
+    const tts::Skip& skip = speech.skips[0];
+    EXPECT_EQ(skip.type, "hesitant");
+    EXPECT_EQ(skip.hesitation, "uh");
+    EXPECT_NEAR(skip.seconds, 0.55, 0.01);  // the "uh" held
+    const double level = Db(RmsBetween(speech, skip.filler_start, skip.filler_end) /
+                            RmsBetween(speech, std::max(0.0, skip.start - 2.0), skip.start));
+    EXPECT_NEAR(level, 0.0, 4.0);
+    EXPECT_EQ(speech.samples.size(), 201272u);
+    EXPECT_EQ(Fingerprint(speech.samples), 4734198452782251405ull);
 }
 
 }  // namespace

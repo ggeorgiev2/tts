@@ -76,15 +76,23 @@ TEST(SkipTest, EachFillerIsItsOwnRun) {
     EXPECT_EQ(tts::internal::FillerRun("dah", 3).first, "dˌʌdˌʌdˈʌ");
     EXPECT_EQ(tts::internal::FillerRun("tah", 3).first, "tˌʌtˌʌtˈɑ");
     EXPECT_EQ(tts::internal::FillerRun("blah", 3).first, "blˈʌblʌblʌ");
-    EXPECT_EQ(tts::internal::FillerRun("yada", 3).first, "jˌɑdəjˌɑdəjˈɑdə");
+    // yada: the first and the last at full stress, any between weaker; one alone at full stress.
+    EXPECT_EQ(tts::internal::FillerRun("yada", 3).first, "jˈædəjˌædəjˈædə");
+    EXPECT_EQ(tts::internal::FillerRun("yada", 4).first, "jˈædəjˌædəjˌædəjˈædə");
+    EXPECT_EQ(tts::internal::FillerRun("yada", 2).first, "jˈædəjˈædə");
+    EXPECT_EQ(tts::internal::FillerRun("yada", 1).first, "jˈædə");
     EXPECT_EQ(tts::internal::FillerRun("dah", 5).first, "dˌʌdˌʌdˌʌdˌʌdˈʌ");
     EXPECT_EQ(tts::internal::FillerRun("dah", 3).second, "dadada");
     EXPECT_THROW(tts::internal::FillerRun("la", 3), std::runtime_error);
-    // blah fades; the others stay at four fifths.
+    // A hesitant skip is at the reading's level, blah fading from it; a plain one at four fifths.
     const SkipPlan blah = Plans("Gone <skip word=\"blah\">far away</skip> now.")[0];
-    EXPECT_DOUBLE_EQ(blah.level_from, 0.8);
-    EXPECT_DOUBLE_EQ(blah.level_to, 0.5);
-    EXPECT_DOUBLE_EQ(Plans(kInTheMiddle)[0].level_to, 0.8);
+    EXPECT_EQ(blah.type, "hesitant");
+    EXPECT_DOUBLE_EQ(blah.level_from, 1.0);
+    EXPECT_DOUBLE_EQ(blah.level_to, 0.625);
+    EXPECT_DOUBLE_EQ(Plans(kInTheMiddle)[0].level_to, 1.0);
+    const SkipPlan plain = Plans("Gone <skip type=\"plain\" word=\"blah\">far away</skip> now.")[0];
+    EXPECT_DOUBLE_EQ(plain.level_from, 0.8);
+    EXPECT_DOUBLE_EQ(plain.level_to, 0.5);
     // auto is three; N is N.
     EXPECT_TRUE(Plans("Gone <skip word=\"dah\" repetitions=\"auto\">far away</skip> now.")[0].repetitions_auto);
     EXPECT_EQ(Plans("Gone <skip word=\"dah\" repetitions=\"4\">far away</skip> now.")[0].filler_phonemes,
@@ -95,7 +103,7 @@ TEST(SkipTest, ASkipBecomesALevelAroundItsHeldHesitationAndFiller) {
     std::vector<SkipPlan> plans;
     const std::string out = ExpandSkips(PlaceSkips(kInTheMiddle), "bella", &plans, [](const std::string&) { return 0.17; });
     EXPECT_EQ(out.find("North-East"), std::string::npos);
-    EXPECT_NE(out.find("reopened <level from=\"0.800\" to=\"0.800\" skip=\"0\"><hold seconds=\""),
+    EXPECT_NE(out.find("reopened <level from=\"1.000\" to=\"1.000\" skip=\"0\"><hold seconds=\""),
               std::string::npos);
     EXPECT_NE(out.find("most=\"4.000\""), std::string::npos);
     // Auto: 1.6 s for 10 words, less 0.95 s of pause, "uh" and pause, over 0.17 s: four.
