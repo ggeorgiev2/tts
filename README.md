@@ -28,6 +28,16 @@ each pinned by SHA-256 in `MODULE.bazel`, and the prebuilt stt release (`v0.2.0`
 with its smallest Whisper model. Every download is public and needs no account.
 `bazel test --config=nomodel //...` runs only the tests that need no model.
 
+### Pinned sounds
+
+A sound accepted by listening is pinned by a test in the same change, so a later change cannot
+alter it unnoticed. Each such test is named `Pinned...` in `test/speak_test.cc`: it says what it
+pins, checks the rules that sound follows, and compares its samples with a fingerprint.
+
+A pin does not stop the algorithm from changing. When a change renders a pinned sound
+differently, its test fails: the new sound is listened to, and the pin is updated only once it is
+accepted. A pin is never updated just to make the test pass.
+
 ## Publish a release
 
 Tag the commit, then test and publish this machine's package. That pushes the tag too:
@@ -117,7 +127,7 @@ Marks change how a few words sound without splitting the text ([docs/marks.md](d
 makes a span quieter or louder. `<skip word="dah">the skipped words</skip>` passes over the words as
 a person reading aloud does, with a hesitation and a quick filler ([docs/skip.md](docs/skip.md)).
 A text that uses these, or voice spans, has their revisions in `Speech::identity.voice`
-(`heart@1+marks@1+skip@1`); a plain text's identity does not change. `<hold ...>`, `<level ...>`,
+(`heart@1+marks@1+skip@2`); a plain text's identity does not change. `<hold ...>`, `<level ...>`,
 `<skip ...>` and `<voice ...>` are always read as tags, so a text cannot say them literally.
 
 The effects (`src/effects.cc`) are a tape's slowing, the formant-keeping pitch shift, biquad

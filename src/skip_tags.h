@@ -191,12 +191,14 @@ inline std::pair<std::string, std::string> FillerRun(const std::string& word, in
         const char* middle;  // each syllable between the first and the last
         const char* last;
     };
-    // dah and tah rise to the last syllable; blah starts strongest and falls; yada is joined.
+    // dah and tah rise to the last syllable; blah starts strongest and falls. yada is joined, its
+    // first and last at full stress and any between weaker (a weaker first one loses the phrase's
+    // opening beat).
     static const Kind kinds[] = {
         {"dah", "da", "dˌʌ", "dˌʌ", "dˈʌ"},
         {"tah", "ta", "tˌʌ", "tˌʌ", "tˈɑ"},
         {"blah", "bla", "blˈʌ", "blʌ", "blʌ"},
-        {"yada", "yada", "jˌɑdə", "jˌɑdə", "jˈɑdə"},
+        {"yada", "yada", "jˈædə", "jˌædə", "jˈædə"},
     };
     for (const Kind& kind : kinds) {
         if (word != kind.name) {
@@ -312,14 +314,18 @@ inline SkipPlan PlanSkip(const MarkTag& tag, const std::string& words, const std
     const auto [phonemes, written] = FillerRun(plan.word, plan.repetitions);
     plan.filler_phonemes = phonemes;
     plan.filler = "[" + written + "](/" + phonemes + "/)";
+    const bool hesitant = plan.type == "hesitant";
     if (plan.word == "yada" && plan.repetitions >= 3 && uniform() < 0.5) {
         // "yada, yada-yada": the first apart, the rest joined.
         const auto [rest_phonemes, rest_written] = FillerRun("yada", plan.repetitions - 1);
-        plan.filler_phonemes = "jˈɑdə, " + rest_phonemes;
-        plan.filler = "[yada](/jˈɑdə/), [" + rest_written + "](/" + rest_phonemes + "/)";
+        const std::string first = FillerRun("yada", 1).first;
+        plan.filler_phonemes = first + ", " + rest_phonemes;
+        plan.filler = "[yada](/" + first + "/), [" + rest_written + "](/" + rest_phonemes + "/)";
     }
-    plan.level_from = kSkipLevel;
-    plan.level_to = plan.word == "blah" ? kBlahLevelEnd : kSkipLevel;
+    // A hesitant reader has lost the place, not dropped their voice: the filler is at the
+    // reading's level. A plain one is muttered under it.
+    plan.level_from = hesitant ? 1.0 : kSkipLevel;
+    plan.level_to = plan.word == "blah" ? plan.level_from * kBlahLevelEnd / kSkipLevel : plan.level_from;
     return plan;
 }
 

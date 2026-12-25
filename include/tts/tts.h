@@ -69,7 +69,7 @@ struct Identity {
     std::string settings;
     /// The voice and effect, with their revisions: "narrator@2" or "heart@1+deep@1". A text that uses
     /// marks, skips or voice spans adds what changed the sound: "heart@1+marks@1",
-    /// "heart@1+marks@1+skip@1", "heart@1 | heart@1~george@1:0.35 | parts@1".
+    /// "heart@1+marks@1+skip@2", "heart@1 | heart@1~george@1:0.35 | parts@1".
     std::string voice;
 };
 
@@ -167,7 +167,7 @@ const std::vector<Effect>& Effects();
 /// a caller that keys its cache before speaking adds them itself.
 inline constexpr char kPartsRevision[] = "1";  // voice spans joined into one clip
 inline constexpr char kMarksRevision[] = "1";  // <hold> and <level>
-inline constexpr char kSkipRevision[] = "1";   // <skip>
+inline constexpr char kSkipRevision[] = "2";   // <skip> (2: fillers at the reading level; skips in the blend)
 
 struct SpeakOptions {
     /// A name from Voices().

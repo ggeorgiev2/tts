@@ -278,23 +278,14 @@ class Kokoro : public Synthesizer {
     // blend's, so a skip's samples are the plain voice's. `reading` (optional): see SpeakMarked.
     Speech SpeakOne(std::string_view text, const SpeakOptions& options, double* reading = nullptr) {
         std::vector<internal::SkipPlan> plans;
-        SpeakOptions own_voice = options;
-        own_voice.like.clear();
-        own_voice.like_share = 0.0;
+        const SpeakOptions& own_voice = options;
         const std::string marked = internal::ExpandSkips(
             text, options.voice, &plans, [&](const std::string& word) {
                 // The filler is muttered: one repetition at the mutter's pace for its syllables.
                 const double mutter = internal::kMutterSyllableSeconds * internal::FillerSyllables(word);
                 return std::max(mutter / 2.0, std::min(RepetitionSeconds(word, own_voice), mutter));
             });
-        Speech speech = SpeakMarked(marked, plans, options, reading);
-        if (!plans.empty() && !options.like.empty()) {
-            SpeakOptions plain = options;
-            plain.like.clear();
-            plain.like_share = 0.0;
-            SpliceSkips(SpeakMarked(marked, plans, plain), &speech);
-        }
-        return speech;
+        return SpeakMarked(marked, plans, options, reading);
     }
 
     // One repetition of a filler in this voice: the voice says three, alone, and the sounding part
@@ -330,71 +321,6 @@ class Kokoro : public Synthesizer {
         return {&skip->start,       &skip->end,         &skip->pause_before_start, &skip->pause_before_end,
                 &skip->hesitation_start, &skip->hesitation_end, &skip->pause_start, &skip->pause_end,
                 &skip->filler_start, &skip->filler_end};
-    }
-
-    // `own`'s skips in place of `speech`'s: the samples from each skip's start to its end are
-    // `own`'s, joined over 10 ms each side; the words after it move with it.
-    static void SpliceSkips(const Speech& own, Speech* speech) {
-        if (own.skips.size() != speech->skips.size() || own.sample_rate != speech->sample_rate) {
-            throw std::runtime_error("skip: the plain voice said the skips differently");
-        }
-        const int sr = speech->sample_rate;
-        const auto at = [sr](double seconds, std::size_t size) {
-            return std::min(size, static_cast<std::size_t>(std::lround(std::max(0.0, seconds) * sr)));
-        };
-        const std::size_t fade = static_cast<std::size_t>(0.010 * sr);
-        const std::vector<float>& blend = speech->samples;
-        std::vector<float> out;
-        std::vector<Skip> skips;
-        std::size_t from = 0;  // the next blend sample to copy
-        std::vector<std::pair<double, double>> moves;  // (blend time, shift after it)
-        double shift = 0.0;
-        for (std::size_t k = 0; k < own.skips.size(); ++k) {
-            const Skip& mine = speech->skips[k];
-            const Skip& theirs = own.skips[k];
-            const std::size_t bs = std::max(from, at(mine.start, blend.size()));
-            const std::size_t be = std::max(bs, at(mine.end, blend.size()));
-            const std::size_t ps = at(theirs.start, own.samples.size());
-            const std::size_t pe = std::max(ps, at(theirs.end, own.samples.size()));
-            out.insert(out.end(), blend.begin() + static_cast<long>(from), blend.begin() + static_cast<long>(bs));
-            // Into the plain voice: the last `fade` samples before the skip cross over.
-            const std::size_t n = std::min({fade, out.size(), ps});
-            for (std::size_t i = 0; i < n; ++i) {
-                const float w = static_cast<float>(i + 1) / static_cast<float>(n + 1);
-                float& s = out[out.size() - n + i];
-                s = s * (1.0f - w) + own.samples[ps - n + i] * w;
-            }
-            const double new_start = static_cast<double>(out.size()) / sr;
-            out.insert(out.end(), own.samples.begin() + static_cast<long>(ps), own.samples.begin() + static_cast<long>(pe));
-            Skip skip = theirs;
-            for (double* t : SkipTimes(&skip)) {
-                *t = *t - static_cast<double>(ps) / sr + new_start;
-            }
-            skip.text = mine.text;
-            skips.push_back(skip);
-            // Out of it: the first `fade` samples after it cross back.
-            const std::size_t m = std::min({fade, own.samples.size() - pe, blend.size() - be});
-            for (std::size_t i = 0; i < m; ++i) {
-                const float w = static_cast<float>(i + 1) / static_cast<float>(m + 1);
-                out.push_back(own.samples[pe + i] * (1.0f - w) + blend[be + i] * w);
-            }
-            from = be + m;
-            shift = static_cast<double>(out.size()) / sr - static_cast<double>(from) / sr;
-            moves.emplace_back(mine.start, shift);
-        }
-        out.insert(out.end(), blend.begin() + static_cast<long>(from), blend.end());
-        for (Word& word : speech->words) {
-            double by = 0.0;
-            for (const auto& [time, moved] : moves) {
-                if (word.start >= time) {
-                    by = moved;
-                }
-            }
-            word.start += by;
-            word.end += by;
-        }
-        speech->samples = std::move(out);
-        speech->skips = std::move(skips);
     }
 
     // `reading` (optional) is set to how loud the voice would be without the caller's <level> marks,
@@ -574,9 +500,10 @@ class Kokoro : public Synthesizer {
         }
     }
 
-    // Each filler said again on its own at the mutter's pace (kMutterSyllableSeconds), in place of the one
-    // said in the sentence, at kMutterLevel of the reading (blah still fading): 10 ms joins; the
-    // times after it move earlier.
+    // Each filler said again on its own, in place of the one said in the sentence, at the level of
+    // the reading's speech around it (blah still fading): a plain filler at the mutter's pace
+    // (kMutterSyllableSeconds) with 10 ms joins; a hesitant one as the voice says the whole run on
+    // its own at its own pace, kept as said. The times after it move.
     void MutterFillers(const std::vector<float>& pack, double pace, double stretch,
                        const std::vector<internal::SkipPlan>& plans, Speech* speech) {
         const double aim = internal::kMutterSyllableSeconds / stretch;
@@ -649,10 +576,23 @@ class Kokoro : public Synthesizer {
                 continue;
             }
             std::vector<float> mutter(fast.begin() + static_cast<long>(first), fast.begin() + static_cast<long>(last));
-            // The sentence's filler is at level_from (to level_to) of the reading: scale to the mutter's.
+            // The reading's level: its speech in the two seconds before the skip (after it, when
+            // less than half a second is read before). A reader keeps their loudness through a skip.
+            const std::size_t s0 = sample(skip.start);
+            const std::size_t back = static_cast<std::size_t>(2.0 * sr);
+            std::vector<float> around(x.begin() + static_cast<long>(s0 > back ? s0 - back : 0),
+                                      x.begin() + static_cast<long>(s0));
+            if (around.size() < static_cast<std::size_t>(0.5 * sr)) {
+                const std::size_t e0 = std::min(x.size(), b);
+                around.assign(x.begin() + static_cast<long>(e0),
+                              x.begin() + static_cast<long>(std::min(x.size(), e0 + back)));
+            }
+            const double reading = SpeechLevel(around);
             const double was = rms(x.data() + a, b - a);
             const double now = rms(mutter.data(), mutter.size());
-            const double gain = now > 0.0 ? was / now * internal::kMutterLevel / plans[k].level_from : 1.0;
+            const double level_now = SpeechLevel(mutter);
+            const double gain = level_now > 0.0 && reading > 0.0 ? reading / level_now
+                                : now > 0.0 ? was / now * internal::kMutterLevel / plans[k].level_from : 1.0;
             const double fall = plans[k].level_to / plans[k].level_from;
             const std::size_t fade = std::min<std::size_t>(static_cast<std::size_t>(0.010 * sr), mutter.size() / 2);
             for (std::size_t i = 0; i < mutter.size(); ++i) {
@@ -664,6 +604,28 @@ class Kokoro : public Synthesizer {
                     g *= static_cast<double>(mutter.size() - 1 - i) / static_cast<double>(fade);
                 }
                 mutter[i] = static_cast<float>(mutter[i] * g);
+            }
+            if (plans[k].type == "hesitant") {
+                // A hesitant filler: the whole run as the voice says it on its own at its own pace,
+                // kept as said (only the silence around it, under -60 dBFS, goes: no fade, no fall,
+                // no stretch), at the reading's level.
+                std::vector<float> said;
+                Infer(ToU32(internal::FillerRun(plans[k].word, plans[k].repetitions).first), pack, pace, &said,
+                      nullptr);
+                std::size_t f = 0;
+                while (f < said.size() && std::abs(said[f]) < 0.001f) {
+                    ++f;
+                }
+                std::size_t l = said.size();
+                while (l > f && std::abs(said[l - 1]) < 0.001f) {
+                    --l;
+                }
+                mutter.assign(said.begin() + static_cast<long>(f), said.begin() + static_cast<long>(l));
+                const double level = SpeechLevel(mutter);
+                const double g = level > 0.0 && reading > 0.0 ? reading / level : 1.0;
+                for (float& v : mutter) {
+                    v = static_cast<float>(v * g);
+                }
             }
             // The sentence's filler out; what is either side of it fades over 5 ms to meet the mutter.
             const std::size_t edge = static_cast<std::size_t>(0.005 * sr);
