@@ -1,6 +1,6 @@
 #include "tts/check.h"
 
-#include "internal.h"
+#include "utf.h"
 #include "mark_tags.h"
 #include "voice_tags.h"
 

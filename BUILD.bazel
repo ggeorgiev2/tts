@@ -2,36 +2,7 @@ load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
 load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("//tools:tts_static.bzl", "tts_static")
-
-_COPTS = [
-    "-std=c++20",
-    "-Wall",
-    "-Wextra",
-]
-
-_G2P_DATA = [
-    "//models:dictionaries",
-    "//models:espeak_data",
-    "//models:espeak_library",
-]
-
-_G2P_ENV = {
-    "TTS_TEST_ESPEAK_LIBRARY": "$(rlocationpath //models:espeak_library)",
-    "TTS_TEST_ESPEAK_PHONTAB": "$(rlocationpath @espeakng//:espeakng_loader/espeak-ng-data/phontab)",
-    "TTS_TEST_US_GOLD": "$(rlocationpath @misaki//:misaki/data/us_gold.json)",
-}
-
-_MODEL_DATA = _G2P_DATA + [
-    "//models:kokoro",
-    "//models:voices_folder",
-    "//models:voices_folder_af_heart",
-]
-
-_MODEL_ENV = _G2P_ENV | {
-    "TTS_TEST_MODEL": "$(rlocationpath //models:kokoro)",
-    # A file of the folder with every voice file: the tests take its folder.
-    "TTS_TEST_VOICE": "$(rlocationpath //models:voices_folder_af_heart)",
-}
+load("//tools:voice_test.bzl", "COPTS", "DICTIONARY_DATA", "DICTIONARY_ENV", "ESPEAK_DATA", "ESPEAK_ENV", "MODEL_TAGS", "voice_data", "voice_env", "voice_test")
 
 # The text filters: the text on the page turned into the text an engine reads. No engine, no
 # model. Its interface is include/tts/text.h and the composable filter headers beside it.
@@ -62,7 +33,7 @@ cc_library(
         "include/tts/restore.h",
         "include/tts/text.h",
     ],
-    copts = _COPTS,
+    copts = COPTS,
     implementation_deps = [
         "@nlohmann_json//:json",
         "@pcre2",
@@ -74,80 +45,260 @@ cc_library(
     visibility = ["//visibility:public"],
 )
 
-# The library. Its interface is include/tts/tts.h; ONNX Runtime and nlohmann_json are
-# implementation details and do not reach a caller's include path.
+# The library, in layers. Each is its own target, so that a test depends on what it tests and is
+# not run again for a change somewhere else. `:tts` is all of them, for a caller.
+
+# The interface: declarations only.
 cc_library(
-    name = "tts",
-    srcs = [
-        "src/effects.cc",
-        "src/engines.cc",
-        "src/espeak.cc",
-        "src/g2p_en.cc",
-        "src/hold.cc",
-        "src/internal.h",
-        "src/kokoro.cc",
-        "src/kokoro_vocab.inc",
-        "src/mark_tags.h",
-        "src/skip_tags.h",
-        "src/models.cc",
-        "src/numbers.cc",
-        "src/output.cc",
-        "src/parts.cc",
-        "src/utf.cc",
-        "src/voice_tags.h",
-        "src/voices.cc",
-        "src/word_text.h",
-    ],
+    name = "api",
     hdrs = ["include/tts/tts.h"],
-    copts = _COPTS,
-    implementation_deps = [
-        "@nlohmann_json//:json",
-        "@onnxruntime",
-        "@rubberband//:upstream_dsp",
-        "@rubberband//:upstream_headers",
-    ],
+    copts = COPTS,
     includes = ["include"],
+)
+
+cc_library(
+    name = "utf",
+    srcs = ["src/utf.cc"],
+    hdrs = ["src/utf.h"],
+    copts = COPTS,
+    includes = ["src"],
+)
+
+cc_library(
+    name = "numbers",
+    srcs = ["src/numbers.cc"],
+    hdrs = ["src/numbers.h"],
+    copts = COPTS,
+    includes = ["src"],
+)
+
+cc_library(
+    name = "espeak",
+    srcs = ["src/espeak.cc"],
+    hdrs = ["src/espeak.h"],
+    copts = COPTS,
+    includes = ["src"],
     linkopts = select({
         "@platforms//os:linux": ["-ldl"],
         "//conditions:default": [],
     }),
+)
+
+# English text to phonemes.
+cc_library(
+    name = "g2p",
+    srcs = ["src/g2p_en.cc"],
+    hdrs = ["src/g2p.h"],
+    copts = COPTS,
+    implementation_deps = [":espeak", ":numbers", ":utf", "@nlohmann_json//:json"],
+    includes = ["src"],
+    deps = [":api"],
+)
+
+# The same, as the interface offers it.
+cc_library(
+    name = "phonemizer",
+    srcs = ["src/phonemizer.cc"],
+    hdrs = ["include/tts/tts.h"],
+    copts = COPTS,
+    implementation_deps = [":g2p", ":utf"],
+    includes = ["include"],
+)
+
+# What is done to the samples.
+cc_library(
+    name = "effects",
+    srcs = ["src/effects.cc"],
+    hdrs = ["src/effects.h"],
+    copts = COPTS,
+    implementation_deps = ["@rubberband//:upstream_dsp", "@rubberband//:upstream_headers"],
+    includes = ["src"],
+)
+
+cc_library(
+    name = "hold",
+    srcs = ["src/hold.cc"],
+    hdrs = ["src/hold.h"],
+    copts = COPTS,
+    includes = ["src"],
+    deps = [":api"],
+)
+
+cc_library(
+    name = "loudness",
+    srcs = ["src/loudness.cc"],
+    hdrs = ["src/loudness.h"],
+    copts = COPTS,
+    includes = ["src"],
+)
+
+cc_library(
+    name = "skip_times",
+    hdrs = ["src/skip_times.h"],
+    copts = COPTS,
+    includes = ["src"],
+    deps = [":api"],
+)
+
+cc_library(
+    name = "edges",
+    srcs = ["src/edges.cc"],
+    hdrs = ["src/edges.h"],
+    copts = COPTS,
+    implementation_deps = [":skip_times"],
+    includes = ["src"],
+    deps = [":api"],
+)
+
+# The inventory of voices and effects.
+cc_library(
+    name = "voices",
+    srcs = ["src/voices.cc"],
+    hdrs = ["src/voices.h"],
+    copts = COPTS,
+    includes = ["src"],
+    deps = [":api", ":effects"],
+)
+
+# What a text can carry: marks, voice spans, skips.
+cc_library(
+    name = "tags",
+    hdrs = ["src/mark_tags.h", "src/voice_tags.h", "src/word_text.h"],
+    copts = COPTS,
+    includes = ["src"],
+)
+
+cc_library(
+    name = "skip_tags",
+    hdrs = ["src/skip_tags.h"],
+    copts = COPTS,
+    includes = ["src"],
+    deps = [":api", ":tags"],
+)
+
+cc_library(
+    name = "parts",
+    srcs = ["src/parts.cc"],
+    hdrs = ["include/tts/tts.h"],
+    copts = COPTS,
+    implementation_deps = [":tags"],
+    includes = ["include"],
+)
+
+# The engine, a layer at a time (see src/kokoro.cc).
+cc_library(
+    name = "kokoro_model",
+    srcs = ["src/kokoro_model.cc", "src/kokoro_vocab.inc"],
+    hdrs = ["src/kokoro_model.h"],
+    copts = COPTS,
+    implementation_deps = [":models", "@onnxruntime"],
+    includes = ["src"],
+    linkopts = select({
+        "@platforms//os:linux": ["-ldl"],
+        "//conditions:default": [],
+    }),
+    deps = [":api", ":voices"],
+)
+
+cc_library(
+    name = "speaker",
+    srcs = ["src/speaker.cc"],
+    hdrs = ["src/speaker.h"],
+    copts = COPTS,
+    implementation_deps = [":skip_times", ":tags", ":utf"],
+    includes = ["src"],
+    deps = [":api", ":effects", ":g2p", ":kokoro_model", ":voices"],
+)
+
+cc_library(
+    name = "marked_speech",
+    srcs = ["src/marked_speech.cc"],
+    hdrs = ["src/marked_speech.h"],
+    copts = COPTS,
+    implementation_deps = [":effects", ":g2p", ":hold", ":loudness", ":tags"],
+    includes = ["src"],
+    deps = [":api", ":speaker"],
+)
+
+cc_library(
+    name = "skipped_speech",
+    srcs = ["src/skipped_speech.cc"],
+    hdrs = ["src/skipped_speech.h"],
+    copts = COPTS,
+    implementation_deps = [":loudness", ":marked_speech", ":skip_tags", ":skip_times", ":utf"],
+    includes = ["src"],
+    deps = [":api", ":speaker"],
+)
+
+cc_library(
+    name = "joined_speech",
+    srcs = ["src/joined_speech.cc"],
+    hdrs = ["src/joined_speech.h"],
+    copts = COPTS,
+    implementation_deps = [":loudness", ":parts", ":skip_times"],
+    includes = ["src"],
+    deps = [":api"],
+)
+
+cc_library(
+    name = "kokoro",
+    srcs = ["src/kokoro.cc"],
+    hdrs = ["src/kokoro.h"],
+    copts = COPTS,
+    implementation_deps = [":edges", ":joined_speech", ":marked_speech", ":skip_tags", ":skipped_speech", ":speaker"],
+    includes = ["src"],
+    deps = [":api"],
+)
+
+# The files to fetch.
+cc_library(
+    name = "models",
+    srcs = ["src/models.cc"],
+    hdrs = ["include/tts/tts.h"],
+    copts = COPTS,
+    includes = ["include"],
+)
+
+# WAV, JSON and WebVTT.
+cc_library(
+    name = "output",
+    srcs = ["src/output.cc"],
+    hdrs = ["include/tts/tts.h"],
+    copts = COPTS,
+    implementation_deps = ["@nlohmann_json//:json"],
+    includes = ["include"],
+)
+
+# All of it. ONNX Runtime and nlohmann_json do not reach a caller's include path.
+cc_library(
+    name = "tts",
+    srcs = ["src/engines.cc"],
+    hdrs = ["include/tts/tts.h"],
+    copts = COPTS,
+    implementation_deps = [":kokoro"],
+    includes = ["include"],
     visibility = ["//visibility:public"],
+    deps = [":models", ":output", ":parts", ":phonemizer", ":voices"],
 )
 
 # The check: speech heard back by stt (github.com/ggeorgiev2/stt) and compared with its text.
 # Its interface is include/tts/check.h.
 cc_library(
     name = "check",
-    srcs = [
-        "src/check.cc",
-        "src/internal.h",
-        "src/mark_tags.h",
-        "src/voice_tags.h",
-    ],
+    srcs = ["src/check.cc"],
     hdrs = ["include/tts/check.h"],
-    copts = _COPTS,
-    implementation_deps = ["@nlohmann_json//:json"],
+    copts = COPTS,
+    implementation_deps = [
+        ":tags",
+        ":utf",
+        "@nlohmann_json//:json",
+    ],
     includes = ["include"],
     visibility = ["//visibility:public"],
     deps = [
-        ":tts",
+        ":api",
         "@stt",
     ],
-)
-
-# For this repository's tests: the library plus its internal header.
-cc_library(
-    name = "tts_internal",
-    testonly = True,
-    hdrs = [
-        "src/internal.h",
-        "src/mark_tags.h",
-        "src/skip_tags.h",
-        "src/word_text.h",
-    ],
-    copts = _COPTS,
-    includes = ["src"],
-    deps = [":tts"],
 )
 
 # One archive of the public libraries and everything they link, for a prebuilt release tarball.
@@ -197,7 +348,7 @@ cc_binary(
         "app/main.cc",
         "app/text_ops.h",
     ],
-    copts = _COPTS,
+    copts = COPTS,
     visibility = ["//visibility:public"],
     deps = [
         ":check",
@@ -215,7 +366,7 @@ cc_binary(
         "app/text_main.cc",
         "app/text_ops.h",
     ],
-    copts = _COPTS,
+    copts = COPTS,
     visibility = ["//visibility:public"],
     deps = [
         ":text",
@@ -228,9 +379,9 @@ cc_binary(
     name = "g2p_compare",
     testonly = True,
     srcs = ["test/g2p_compare.cc"],
-    copts = _COPTS,
+    copts = COPTS,
     deps = [
-        ":tts",
+        ":phonemizer",
         "@nlohmann_json//:json",
     ],
 )
@@ -241,7 +392,7 @@ cc_test(
     name = "text_test",
     size = "small",
     srcs = ["test/text_test.cc"],
-    copts = _COPTS,
+    copts = COPTS,
     data = [
         "test/text_cases.jsonl",
         "//models:words",
@@ -262,7 +413,7 @@ cc_test(
         "test/filter_test.cc",
         "test/restore_test.cc",
     ],
-    copts = _COPTS,
+    copts = COPTS,
     data = [
         "//models:words",
         "//models:words_unigrams",
@@ -274,20 +425,15 @@ cc_test(
     ],
 )
 
-
 cc_test(
     name = "g2p_test",
     size = "small",
     srcs = ["test/g2p_test.cc"],
-    copts = _COPTS,
-    data = _G2P_DATA + [
-        "test/g2p_cases.jsonl",
-        "@espeakng//:espeakng_loader/espeak-ng-data/phontab",
-        "@misaki//:misaki/data/us_gold.json",
-    ],
-    env = _G2P_ENV,
+    copts = COPTS,
+    data = DICTIONARY_DATA + ESPEAK_DATA + ["test/g2p_cases.jsonl"],
+    env = DICTIONARY_ENV | ESPEAK_ENV,
     deps = [
-        ":tts",
+        ":phonemizer",
         "@googletest//:gtest_main",
         "@nlohmann_json//:json",
     ],
@@ -297,9 +443,10 @@ cc_test(
     name = "effects_test",
     size = "small",
     srcs = ["test/effects_test.cc"],
-    copts = _COPTS,
+    copts = COPTS,
     deps = [
-        ":tts_internal",
+        ":effects",
+        ":voices",
         "@googletest//:gtest_main",
     ],
 )
@@ -308,9 +455,11 @@ cc_test(
     name = "parts_test",
     size = "small",
     srcs = ["test/parts_test.cc"],
-    copts = _COPTS,
+    copts = COPTS,
     deps = [
-        ":tts_internal",
+        ":parts",
+        ":tags",
+        ":voices",
         "@googletest//:gtest_main",
     ],
 )
@@ -319,9 +468,10 @@ cc_test(
     name = "hold_test",
     size = "small",
     srcs = ["test/hold_test.cc"],
-    copts = _COPTS,
+    copts = COPTS,
     deps = [
-        ":tts_internal",
+        ":hold",
+        ":tags",
         "@googletest//:gtest_main",
     ],
 )
@@ -330,9 +480,11 @@ cc_test(
     name = "skip_test",
     size = "small",
     srcs = ["test/skip_test.cc"],
-    copts = _COPTS,
+    copts = COPTS,
     deps = [
-        ":tts_internal",
+        ":hold",
+        ":skip_tags",
+        ":tags",
         "@googletest//:gtest_main",
     ],
 )
@@ -341,9 +493,11 @@ cc_test(
     name = "timing_test",
     size = "small",
     srcs = ["test/timing_test.cc"],
-    copts = _COPTS,
+    copts = COPTS,
     deps = [
-        ":tts_internal",
+        ":g2p",
+        ":numbers",
+        ":utf",
         "@googletest//:gtest_main",
     ],
 )
@@ -352,82 +506,309 @@ cc_test(
     name = "models_test",
     size = "small",
     srcs = ["test/models_test.cc"],
-    copts = _COPTS,
+    copts = COPTS,
     data = ["MODULE.bazel"],
+    deps = [
+        ":models",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "engines_test",
+    size = "small",
+    srcs = ["test/engines_test.cc"],
+    copts = COPTS,
     deps = [
         ":tts",
         "@googletest//:gtest_main",
     ],
 )
 
-# --- Tests that speak with the pinned Kokoro model (325 MB, fetched once) ---
-
 cc_test(
-    name = "speak_test",
-    size = "medium",
-    timeout = "long",  # many sentences through the real model, on a busy machine
-    srcs = ["test/speak_test.cc"],
-    copts = _COPTS,
-    data = _MODEL_DATA + [
-        "@espeakng//:espeakng_loader/espeak-ng-data/phontab",
-        "@misaki//:misaki/data/us_gold.json",
-    ],
-    env = _MODEL_ENV,
-    tags = ["model"],
+    name = "output_test",
+    size = "small",
+    srcs = ["test/output_test.cc"],
+    copts = COPTS,
     deps = [
-        ":tts",
+        ":output",
         "@googletest//:gtest_main",
         "@nlohmann_json//:json",
     ],
 )
+
+cc_test(
+    name = "markup_test",
+    size = "small",
+    srcs = ["test/markup_test.cc"],
+    copts = COPTS,
+    deps = [
+        ":check",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "empty_span_test",
+    size = "small",
+    srcs = ["test/voice/empty_span_test.cc"],
+    copts = COPTS,
+    deps = [
+        ":joined_speech",
+        "@googletest//:gtest_main",
+    ],
+)
+
+sh_test(
+    name = "cli_text_test",
+    size = "small",
+    srcs = ["test/cli_text_test.sh"],
+    data = [
+        ":text_cli",
+        "//models:words",
+        "//models:words_unigrams",
+    ],
+    env = {"TTS_TEST_WORDS": "$(rlocationpath //models:words_unigrams)"},
+)
+
+# --- Tests that speak with the pinned Kokoro model (325 MB, fetched once) ---
+
+cc_library(
+    name = "voice_test_tools",
+    testonly = True,
+    hdrs = [
+        "test/voice/options.h",
+        "test/voice/sound.h",
+    ],
+    copts = COPTS,
+    deps = [":api"],
+)
+
+# Plain speech.
+voice_test(
+    name = "sentence",
+    voices = ["af_heart"],
+    deps = [":speaker"],
+    espeak = True,
+)
+
+voice_test(
+    name = "repeat",
+    voices = ["af_heart"],
+    deps = [":speaker"],
+)
+
+voice_test(
+    name = "speed_and_effect",
+    voices = ["af_heart", "bm_george"],
+    deps = [":speaker"],
+)
+
+voice_test(
+    name = "narrator",
+    voices = ["am_onyx", "bm_lewis"],
+    deps = [":speaker"],
+)
+
+voice_test(
+    name = "paragraphs",
+    voices = ["af_heart"],
+    deps = [":speaker"],
+)
+
+voice_test(
+    name = "phonemes",
+    voices = ["af_heart"],
+    deps = [":speaker"],
+)
+
+voice_test(
+    name = "mistakes",
+    voices = ["af_heart"],
+    deps = [":speaker"],
+)
+
+voice_test(
+    name = "imitation",
+    voices = ["af_heart", "bm_george"],
+    deps = [":speaker"],
+)
+
+voice_test(
+    name = "edges",
+    voices = ["af_bella"],
+    deps = [":speaker", ":edges"],
+)
+
+# <hold> and <level>.
+voice_test(
+    name = "hold",
+    voices = ["af_heart"],
+    deps = [":marked_speech", ":speaker"],
+    espeak = True,
+)
+
+voice_test(
+    name = "slowed_hold",
+    voices = ["am_onyx", "bm_lewis"],
+    deps = [":marked_speech", ":speaker"],
+)
+
+voice_test(
+    name = "loud_level",
+    voices = ["af_bella"],
+    deps = [":marked_speech", ":speaker"],
+)
+
+voice_test(
+    name = "signs_and_quotes",
+    voices = ["af_bella"],
+    deps = [":marked_speech", ":speaker"],
+)
+
+# <skip>.
+voice_test(
+    name = "skip",
+    voices = ["af_bella"],
+    deps = [":skip_tags", ":skipped_speech", ":speaker"],
+)
+
+voice_test(
+    name = "skip_at_end",
+    voices = ["af_bella"],
+    deps = [":skip_tags", ":skipped_speech", ":speaker"],
+)
+
+voice_test(
+    name = "skip_in_blend",
+    voices = ["af_bella", "bm_george"],
+    deps = [":skip_tags", ":skipped_speech", ":speaker"],
+)
+
+voice_test(
+    name = "slowed_skip",
+    voices = ["am_onyx", "bm_lewis"],
+    deps = [":skip_tags", ":skipped_speech", ":speaker"],
+)
+
+voice_test(
+    name = "fillers",
+    shard_count = 3,  # one a filler
+    voices = ["af_bella"],
+    deps = [":skip_tags", ":skipped_speech", ":speaker"],
+)
+
+# Spans in other voices.
+voice_test(
+    name = "voice_span",
+    voices = ["af_heart", "bm_george"],
+    deps = [":joined_speech", ":speaker"],
+)
+
+voice_test(
+    name = "quote_between_voices",
+    voices = ["af_bella", "bm_george", "bm_fable"],
+    deps = [":joined_speech", ":speaker"],
+)
+
+voice_test(
+    name = "hold_in_voice_span",
+    voices = ["af_heart", "bm_george"],
+    deps = [":joined_speech", ":marked_speech", ":speaker"],
+)
+
+voice_test(
+    name = "level_in_voice_span",
+    voices = ["af_bella", "bm_george"],
+    deps = [":joined_speech", ":marked_speech", ":speaker"],
+)
+
+voice_test(
+    name = "skip_between_voices",
+    voices = ["af_bella", "bm_george", "bm_fable"],
+    deps = [":joined_speech", ":skip_tags", ":skipped_speech", ":speaker"],
+)
+
+# The whole engine.
+voice_test(
+    name = "identity",
+    voices = ["af_bella", "bm_george"],
+    deps = [":kokoro"],
+    espeak = True,
+)
+
+voice_test(
+    name = "pinned_dah",
+    voices = ["af_bella", "bm_george"],
+    deps = [":kokoro"],
+    espeak = True,
+)
+
+voice_test(
+    name = "pinned_yada",
+    voices = ["af_bella", "bm_george"],
+    deps = [":kokoro"],
+)
+
+# --- Tests that hear speech back with Whisper (tiny.en) ---
 
 cc_test(
     name = "check_test",
     size = "medium",
     srcs = ["test/check_test.cc"],
-    copts = _COPTS,
-    data = _MODEL_DATA + [
-        "@espeakng//:espeakng_loader/espeak-ng-data/phontab",
-        "@misaki//:misaki/data/us_gold.json",
-        "@stt//models:tiny.en",
-    ],
-    env = _MODEL_ENV | {"TTS_TEST_STT_MODEL": "$(rlocationpath @stt//models:tiny.en)"},
-    tags = ["model"],
+    copts = COPTS,
+    data = voice_data(["af_heart"]) + ["@stt//models:tiny.en"],
+    env = voice_env(["af_heart"]) | {"TTS_TEST_STT_MODEL": "$(rlocationpath @stt//models:tiny.en)"},
+    tags = MODEL_TAGS,
     deps = [
         ":check",
+        ":speaker",
         ":text",
+        ":voice_test_tools",
         "@googletest//:gtest_main",
         "@nlohmann_json//:json",
     ],
 )
 
-# The command-line tool, and its speech heard back by stt (github.com/ggeorgiev2/stt).
+# --- The command line ---
+
+_CLI_VOICES = ["af_heart", "am_onyx", "bm_lewis"]
+
 sh_test(
     name = "cli_test",
     size = "medium",
     srcs = ["test/cli_test.sh"],
-    data = _MODEL_DATA + [
-        ":text_cli",
+    data = voice_data(_CLI_VOICES) + ESPEAK_DATA + [
         ":tts_cli",
         "//models:words",
         "//models:words_unigrams",
-        "@espeakng//:espeakng_loader/espeak-ng-data/phontab",
-        "@misaki//:misaki/data/us_gold.json",
-        "@stt//:stt_cli",
-        "@stt//models:tiny.en",
     ],
-    env = _MODEL_ENV | {
-        "TTS_TEST_STT": "$(rlocationpath @stt//:stt_cli)",
-        "TTS_TEST_STT_MODEL": "$(rlocationpath @stt//models:tiny.en)",
+    env = voice_env(_CLI_VOICES) | ESPEAK_ENV | {
         "TTS_TEST_WORDS": "$(rlocationpath //models:words_unigrams)",
     },
-    tags = ["model"],
+    tags = MODEL_TAGS,
+)
+
+# --check: the speech heard back.
+sh_test(
+    name = "cli_check_test",
+    size = "medium",
+    srcs = ["test/cli_check_test.sh"],
+    data = voice_data(_CLI_VOICES) + ESPEAK_DATA + [
+        ":tts_cli",
+        "@stt//models:tiny.en",
+    ],
+    env = voice_env(_CLI_VOICES) | ESPEAK_ENV | {
+        "TTS_TEST_STT_MODEL": "$(rlocationpath @stt//models:tiny.en)",
+    },
+    tags = MODEL_TAGS,
 )
 
 # Dry-run publish: tarball layout, checksum, standalone CLI, library link, and git tag checks.
 sh_test(
     name = "publish_release_test",
-    size = "small",
+    size = "medium",
+    timeout = "long",  # packs and links a release: slow on a busy machine
     srcs = ["test/publish_release_test.sh"],
     data = [
         ":publish_release",

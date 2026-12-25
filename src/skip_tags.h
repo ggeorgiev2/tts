@@ -363,6 +363,15 @@ inline std::string ExpandSkips(std::string_view text, const std::string& voice, 
     return out;
 }
 
+/// Throws when a caller's text has the attribute the library itself writes for a <skip>.
+inline void RefuseSkipLevels(std::string_view text) {
+    for (const internal::MarkTag& tag : internal::FindMarkTags(text)) {
+        if (tag.kind == "level" && tag.attributes.count("skip") != 0) {
+            throw std::runtime_error("<level skip=...> is written by the library for a <skip>: give a <skip>");
+        }
+    }
+}
+
 }  // namespace tts::internal
 
 #endif  // TTS_SRC_SKIP_TAGS_H_

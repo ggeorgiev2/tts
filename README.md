@@ -28,10 +28,27 @@ each pinned by SHA-256 in `MODULE.bazel`, and the prebuilt stt release (`v0.2.0`
 with its smallest Whisper model. Every download is public and needs no account.
 `bazel test --config=nomodel //...` runs only the tests that need no model.
 
+### One test, one layer
+
+Each check of real speech is its own test, `test/voice/<name>_test.cc`, and depends only on the
+layer it checks (`src/kokoro.cc` lists them), so Bazel reuses its result until that layer changes:
+
+| Change in | Runs again |
+| --- | --- |
+| the model, the phonemes, the voices | every voice test |
+| `<hold>` and `<level>` (`marked_speech`, `hold`) | the tests of marks, skips and the whole engine |
+| `<skip>` (`skipped_speech`, `skip_tags`) | the tests of skips and the whole engine |
+| spans in other voices (`joined_speech`) | the tests of spans and the whole engine |
+| the silence around a clip (`edges`) | the test of edges and the whole engine |
+
+The whole engine is tested by `identity`, the pinned sounds and the command line. A new test goes
+to the lowest layer that can show what it checks. Only `check_test` and `cli_check_test` load a
+speech recognizer: speech is heard back only when a caller asks for it.
+
 ### Pinned sounds
 
 A sound accepted by listening is pinned by a test in the same change, so a later change cannot
-alter it unnoticed. Each such test is named `Pinned...` in `test/speak_test.cc`: it says what it
+alter it unnoticed. Each such test is a `test/voice/pinned_*_test.cc`: it says what it
 pins, checks the rules that sound follows, and compares its samples with a fingerprint.
 
 A pin does not stop the algorithm from changing. When a change renders a pinned sound

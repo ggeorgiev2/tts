@@ -1,7 +1,7 @@
 // The voices a caller can ask for, and how each one is made. A caller knows a voice by its name
 // here; the engine's voice files, the blend and the effects are this file's business. When a
 // voice's sound changes, its revision goes up, so cached speech is made again.
-#include "internal.h"
+#include "voices.h"
 
 #include <stdexcept>
 #include <string>
@@ -151,6 +151,18 @@ const std::vector<Effect>& Effects() {
         return all;
     }();
     return effects;
+}
+
+double DefaultLikeShare(std::string_view voice, std::string_view like) {
+  const Voice *reader = FindVoice(voice);
+  const Voice *played = FindVoice(like);
+  if (reader == nullptr || played == nullptr) {
+    throw std::runtime_error("no voice named `" +
+                             std::string(reader == nullptr ? voice : like) +
+                             "`");
+  }
+  return reader->gender == played->gender ? kLikeShareSameSex
+                                          : kLikeShareOtherSex;
 }
 
 }  // namespace tts

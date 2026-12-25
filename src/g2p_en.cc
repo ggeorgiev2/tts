@@ -9,7 +9,11 @@
 // speech. Here a small rule tokenizer follows spaCy's punctuation rules, and tags come from rules
 // (see TagTokens). A word whose pronunciation depends on its part of speech ("record", "live")
 // gets the dictionary's default unless a nearby word settles it; "[word](/phonemes/)" overrides.
-#include "internal.h"
+#include "g2p.h"
+
+#include "espeak.h"
+#include "numbers.h"
+#include "utf.h"
 
 #include <nlohmann/json.hpp>
 

@@ -2,7 +2,7 @@
 // shift that keeps the formants, biquad filters, a compressor, a small room and a limiter. The
 // filters and the compressor follow ffmpeg's (af_biquads, acompressor), so settings tried there
 // carry over.
-#include "internal.h"
+#include "effects.h"
 
 #include <rubberband/RubberBandStretcher.h>
 

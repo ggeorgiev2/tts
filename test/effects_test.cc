@@ -1,5 +1,6 @@
 // The effects and the inventory, on made-up samples: no model.
-#include "internal.h"
+#include "effects.h"
+#include "voices.h"
 
 #include <gtest/gtest.h>
 

@@ -1,6 +1,8 @@
 // Word times from the model's durations, chunking, and numbers in words: checked against values
 // recorded from the Python stack (kokoro 0.9.4, num2words 0.5.6).
-#include "internal.h"
+#include "g2p.h"
+#include "numbers.h"
+#include "utf.h"
 
 #include <gtest/gtest.h>
 
