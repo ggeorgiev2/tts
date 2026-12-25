@@ -58,8 +58,12 @@ TEST(SpeakTest, ASentenceComesOutAsSpeechWithEveryWordTimed) {
     const tts::Speech speech = Shared().Speak(kText, Voice("heart"));
     EXPECT_EQ(speech.sample_rate, 24000);
     // The Python stack (kokoro 0.9.4, same voice) gave 7.75 s for a text with four other words of as
-    // many phonemes (see timing_test).
-    EXPECT_NEAR(speech.Seconds(), 7.75, 0.4);
+    // many phonemes (see timing_test), with the engine's silence of about 0.3 s before the speech and
+    // up to 0.9 s after it; that silence is trimmed to 50 ms each side.
+    EXPECT_GT(speech.Seconds(), 6.0);
+    EXPECT_LT(speech.Seconds(), 7.75);
+    EXPECT_LT(speech.words.front().start, 0.15);
+    EXPECT_LT(speech.Seconds() - speech.words.back().end, 0.1);
     EXPECT_GT(Rms(speech.samples), 0.02);
     EXPECT_EQ(speech.phonemes,
               "ðə kwˈɪk bɹˈWn fˈɑks ʤˈʌmps ˈOvəɹ ðə lˈAzi dˈɔɡ. tˈɑbɪn lˈɛft ðɪs lˈædəɹ æt ði ˈɔfəs, ænd nˈʌθɪŋ ˌɔn "
@@ -74,9 +78,10 @@ TEST(SpeakTest, ASentenceComesOutAsSpeechWithEveryWordTimed) {
         EXPECT_LE(word.end, speech.Seconds() + 1e-9) << word.text;
         last = word.end;
     }
-    // "fox" as the Python stack timed it in the same first sentence: 0.9875 to 1.4375 s.
-    EXPECT_NEAR(speech.words[3].start, 0.9875, 0.15);
-    EXPECT_NEAR(speech.words[3].end, 1.4375, 0.15);
+    // "fox" as the Python stack timed it in the same first sentence: 0.9875 to 1.4375 s, which is
+    // 0.45 s long and 0.69 s after "The" starts.
+    EXPECT_NEAR(speech.words[3].end - speech.words[3].start, 0.45, 0.15);
+    EXPECT_NEAR(speech.words[3].start - speech.words[0].start, 0.69, 0.15);
     EXPECT_EQ(speech.identity.engine, "kokoro");
     EXPECT_EQ(speech.identity.model_sha256, "651ea8291843a92276a4a003581a215cb07d15e47dde6fcfb1b768f9a1682054");
 }
@@ -97,15 +102,17 @@ TEST(SpeakTest, SpeedVoiceAndEffectChangeTheSpeech) {
     const tts::Speech george = Shared().Speak("Nothing on this tray is baked.", Voice("george"));
     EXPECT_NE(george.samples, normal.samples);
     EXPECT_NE(george.phonemes, normal.phonemes);
-    // An effect keeps the length and the word times, and changes the sound.
+    // An effect keeps the word times and changes the sound; its length is the same but for the
+    // trimmed edges.
     tts::SpeakOptions deep = Voice("heart");
     deep.effect = "deep";
     const tts::Speech deeper = Shared().Speak("Nothing on this tray is baked.", deep);
     EXPECT_EQ(deeper.identity.voice, "heart@1+deep@1");
-    EXPECT_EQ(deeper.samples.size(), normal.samples.size());
+    EXPECT_NEAR(deeper.Seconds(), normal.Seconds(), 0.1);
     EXPECT_NE(deeper.samples, normal.samples);
     ASSERT_EQ(deeper.words.size(), normal.words.size());
-    EXPECT_DOUBLE_EQ(deeper.words.back().end, normal.words.back().end);
+    EXPECT_NEAR(deeper.words.back().end - deeper.words.front().start,
+                normal.words.back().end - normal.words.front().start, 1e-6);
     EXPECT_GT(Rms(deeper.samples), 0.02);
 }
 
@@ -157,8 +164,9 @@ TEST(SpeakTest, AHeldWordIsLengthenedInPlaceAndLaterWordsMoveWithIt) {
     EXPECT_EQ(speech.words[hold.word].text, "uh");
     EXPECT_LE(hold.factor, tts::kMaxHoldFactor + 1e-9);
     EXPECT_GT(hold.seconds, hold.own_seconds);
-    const double added = speech.Seconds() - whole.Seconds();
-    EXPECT_NEAR(added, hold.seconds - hold.own_seconds, 0.002);
+    const double added = hold.seconds - hold.own_seconds;
+    // The end is cut on a 10 ms step after the last sound, so the length may differ by one.
+    EXPECT_NEAR(speech.Seconds() - whole.Seconds(), added, 0.0101);
     // Words before the hold keep their times; every word after it moves by what was added.
     for (std::size_t i = 0; i < speech.words.size(); ++i) {
         EXPECT_EQ(speech.words[i].text, whole.words[i].text);
@@ -285,6 +293,21 @@ double RmsBetween(const tts::Speech& speech, double from, double to) {
     return Rms(std::vector<float>(speech.samples.begin() + a, speech.samples.begin() + b));
 }
 double Db(double ratio) { return 20.0 * std::log10(ratio); }
+
+// The speech starts and ends 50 ms from its first and last sound: the quiet "s" that ends "Yes" has
+// faded out before the cut, and no silence is left after it.
+TEST(SpeakTest, TheEdgesAreCutWhereTheSoundHasFaded) {
+    const tts::Speech speech = Shared().Speak("Did you see the ferry leave? Yes.", Voice("bella"));
+    const double end = speech.Seconds();
+    EXPECT_LT(Db(RmsBetween(speech, 0.0, 0.04)), -55.0);
+    EXPECT_GT(Db(RmsBetween(speech, 0.05, 0.1)), -55.0);
+    EXPECT_LT(Db(RmsBetween(speech, end - 0.04, end)), -55.0);
+    EXPECT_GT(Db(RmsBetween(speech, end - 0.075, end - 0.045)), -60.0);
+    ASSERT_FALSE(speech.words.empty());
+    EXPECT_EQ(speech.words.back().text, "Yes");
+    EXPECT_LE(speech.words.back().end, end + 1e-9);
+}
+
 }  // namespace
 
 // Every filler at the reading's level: a plain one muttered at about 0.17 s a syllable (yada has
@@ -561,8 +584,8 @@ TEST(SpeakTest, PinnedPlainSkipAtTheEndOfAnotherPersonsVoice) {
     const double level = Db(RmsBetween(speech, skip.filler_start, skip.filler_end) /
                             RmsBetween(speech, std::max(0.0, skip.start - 2.0), skip.start));
     EXPECT_NEAR(level, 0.0, 4.0);
-    EXPECT_EQ(speech.samples.size(), 238979u);
-    EXPECT_EQ(Fingerprint(speech.samples), 6111022875153468622ull);
+    EXPECT_EQ(speech.samples.size(), 224401u);
+    EXPECT_EQ(Fingerprint(speech.samples), 5848684732501411624ull);
 }
 
 // Pinned (see README, "Pinned sounds"): a hesitant skip of yada three times in another person's
@@ -585,8 +608,8 @@ TEST(SpeakTest, PinnedHesitantSkipOfYadaInAnotherPersonsVoice) {
     const double level = Db(RmsBetween(speech, skip.filler_start, skip.filler_end) /
                             RmsBetween(speech, std::max(0.0, skip.start - 2.0), skip.start));
     EXPECT_NEAR(level, 0.0, 4.0);
-    EXPECT_EQ(speech.samples.size(), 201272u);
-    EXPECT_EQ(Fingerprint(speech.samples), 4734198452782251405ull);
+    EXPECT_EQ(speech.samples.size(), 180480u);
+    EXPECT_EQ(Fingerprint(speech.samples), 1402091012145421747ull);
 }
 
 }  // namespace
