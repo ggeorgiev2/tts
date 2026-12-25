@@ -75,8 +75,9 @@ jobs:
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y patchelf
 
+      # The limits in BUILD.bazel are for a developer's machine; these runners are several times slower.
       - name: Test
-        run: bazelisk test //...
+        run: bazelisk test --test_timeout=1800 //...
 
       # Packs the tarball and checks it: its layout, its programs, and a program linked against it.
       - name: Pack
