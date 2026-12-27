@@ -738,6 +738,12 @@ voice_test(
 )
 
 voice_test(
+    name = "pinned_counselor",
+    voices = ["am_michael", "bm_lewis"],
+    deps = [":speaker"],
+)
+
+voice_test(
     name = "pinned_dah",
     voices = ["af_bella", "bm_george"],
     deps = [":kokoro"],
