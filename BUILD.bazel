@@ -269,6 +269,30 @@ cc_library(
     includes = ["include"],
 )
 
+# Finished-clip mastering (pause tightening, edge trim, BS.1770 LUFS, lookahead limiter, true peak, MP3).
+cc_library(
+    name = "master",
+    srcs = ["src/master.cc"],
+    hdrs = ["include/tts/tts.h"],
+    copts = COPTS,
+    implementation_deps = [
+        ":output",
+        ":skip_times",
+        "@dr_libs//:dr_mp3",
+        "@lame//:mp3lame",
+    ],
+    includes = ["include", "src"],
+)
+
+# Acoustic voice measurement (pitch, HNR, spectral brightness, pace).
+cc_library(
+    name = "measure",
+    srcs = ["src/measure.cc"],
+    hdrs = ["include/tts/tts.h"],
+    copts = COPTS,
+    includes = ["include"],
+)
+
 # All of it. ONNX Runtime and nlohmann_json do not reach a caller's include path.
 cc_library(
     name = "tts",
@@ -278,7 +302,7 @@ cc_library(
     implementation_deps = [":kokoro"],
     includes = ["include"],
     visibility = ["//visibility:public"],
-    deps = [":models", ":output", ":parts", ":phonemizer", ":voices"],
+    deps = [":master", ":measure", ":models", ":output", ":parts", ":phonemizer", ":voices"],
 )
 
 # The check: speech heard back by stt (github.com/ggeorgiev2/stt) and compared with its text.
@@ -333,6 +357,8 @@ sh_binary(
         "@onnxruntime",
         "@onnxruntime//:LICENSE",
         "@onnxruntime//:ThirdPartyNotices.txt",
+        "@dr_libs//:LICENSE",
+        "@lame//:COPYING",
         "@rubberband//:COPYING",
         "@stt",
         "@stt//:include/stt/stt.h",
@@ -827,6 +853,8 @@ sh_test(
         "@onnxruntime",
         "@onnxruntime//:LICENSE",
         "@onnxruntime//:ThirdPartyNotices.txt",
+        "@dr_libs//:LICENSE",
+        "@lame//:COPYING",
         "@rubberband//:COPYING",
         "@stt",
         "@stt//:include/stt/stt.h",
@@ -839,4 +867,47 @@ sh_test(
     size = "small",
     srcs = ["test/upload_missing_test.sh"],
     data = ["//tools:upload_missing.sh"],
+)
+
+cc_test(
+    name = "master_test",
+    size = "small",
+    srcs = ["test/master_test.cc"],
+    copts = COPTS,
+    deps = [
+        ":master",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "measure_test",
+    size = "small",
+    srcs = ["test/measure_test.cc"],
+    copts = COPTS,
+    deps = [
+        ":measure",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "voices_test",
+    size = "small",
+    srcs = ["test/voices_test.cc"],
+    copts = COPTS,
+    deps = [
+        ":voices",
+        "@googletest//:gtest_main",
+    ],
+)
+
+voice_test(
+    name = "british_male_voices",
+    voices = ["bm_daniel", "bm_fable", "bm_george"],
+    deps = [
+        ":kokoro",
+        ":master",
+        ":measure",
+    ],
 )

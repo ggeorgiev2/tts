@@ -42,6 +42,90 @@ VoiceRecipe Narrator() {
     return recipe;
 }
 
+
+// Five distinct British male character voices, built from the engine's British male voices using
+// native tape (formant + pitch), formant-preserving pitch shift, pace, and gentle EQ.
+VoiceRecipe GbMaleOlderDeep() {
+    VoiceRecipe recipe;
+    recipe.voice = Voice{"gb-male-older-deep", "male", "british",
+                         "Older, deeper British man with chest warmth", "1"};
+    recipe.files = {{"bm_george", 1.0}};
+    recipe.pace = 1.0;
+    recipe.steps = {
+        Tape{0.95},
+        Pitch{0.947},  // net pitch ~0.90x, formant ~0.95x
+        HighPass{65.0},
+        LowShelf{150.0, 2.5, 0.5},
+        HighShelf{3500.0, -1.0, 0.7},
+        Limit{0.95},
+    };
+    return recipe;
+}
+
+VoiceRecipe GbMaleYoungOfficer() {
+    VoiceRecipe recipe;
+    recipe.voice = Voice{"gb-male-young-officer", "male", "british",
+                         "Younger, measured British officer", "1"};
+    recipe.files = {{"bm_fable", 1.0}};
+    recipe.pace = 0.86;
+    recipe.steps = {
+        Tape{1.08},
+        Pitch{1.065},  // net pitch ~1.15x, formant ~1.08x
+        HighPass{80.0},
+        HighShelf{3000.0, 1.5, 0.7},
+        Limit{0.95},
+    };
+    return recipe;
+}
+
+VoiceRecipe GbMaleYoungArticulate() {
+    VoiceRecipe recipe;
+    recipe.voice = Voice{"gb-male-young-articulate", "male", "british",
+                         "Younger, articulate British man", "1"};
+    recipe.files = {{"bm_george", 1.0}};
+    recipe.pace = 1.0;
+    recipe.steps = {
+        Tape{1.06},
+        Pitch{1.038},  // net pitch ~1.10x, formant ~1.06x
+        HighPass{80.0},
+        Peak{2800.0, 1.5, 1.0},
+        Limit{0.95},
+    };
+    return recipe;
+}
+
+VoiceRecipe GbMaleYoungQuick() {
+    VoiceRecipe recipe;
+    recipe.voice = Voice{"gb-male-young-quick", "male", "british",
+                         "Younger, brisk British man", "1"};
+    recipe.files = {{"bm_daniel", 1.0}};
+    recipe.pace = 1.10;
+    recipe.steps = {
+        Tape{1.10},
+        Pitch{1.045},  // net pitch ~1.15x, formant ~1.10x
+        HighPass{85.0},
+        HighShelf{3200.0, 1.5, 0.7},
+        Limit{0.95},
+    };
+    return recipe;
+}
+
+VoiceRecipe GbMaleYoungest() {
+    VoiceRecipe recipe;
+    recipe.voice = Voice{"gb-male-youngest", "male", "british",
+                         "Youngest British man, light and clear", "1"};
+    recipe.files = {{"bm_fable", 0.5}, {"bm_george", 0.5}};
+    recipe.pace = 1.0;
+    recipe.steps = {
+        Tape{1.08},
+        Pitch{1.056},  // net pitch ~1.14x, formant ~1.08x
+        HighPass{90.0},
+        HighShelf{3500.0, 2.0, 0.7},
+        Limit{0.95},
+    };
+    return recipe;
+}
+
 const std::vector<VoiceRecipe>& Recipes() {
     static const std::vector<VoiceRecipe> recipes = [] {
         std::vector<VoiceRecipe> all = {Narrator()};
@@ -70,6 +154,11 @@ const std::vector<VoiceRecipe>& Recipes() {
         for (const Row& row : kPlain) {
             all.push_back(Plain(row.name, row.file, row.gender, row.accent));
         }
+        all.push_back(GbMaleOlderDeep());
+        all.push_back(GbMaleYoungOfficer());
+        all.push_back(GbMaleYoungArticulate());
+        all.push_back(GbMaleYoungQuick());
+        all.push_back(GbMaleYoungest());
         return all;
     }();
     return recipes;

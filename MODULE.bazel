@@ -103,6 +103,24 @@ http_archive(
     urls = ["https://breakfastquay.com/files/releases/rubberband-4.0.0.tar.bz2"],
 )
 
+# LAME 3.100 (LGPL-2.0): mono MP3 encoding for MasterClip / EncodeMp3. Built from source.
+http_archive(
+    name = "lame",
+    build_file = "//third_party:lame.BUILD",
+    sha256 = "ddfe36cab873794038ae2c1210557ad34857a4b6bdc515785d1da9e175b1da1e",
+    strip_prefix = "lame-3.100",
+    urls = ["https://downloads.sourceforge.net/project/lame/lame/3.100/lame-3.100.tar.gz"],
+)
+
+# dr_libs (Public Domain / MIT-0): single-header MP3 decoder (dr_mp3.h) for MasterClip / DecodeMp3.
+http_archive(
+    name = "dr_libs",
+    build_file = "//third_party:dr_mp3.BUILD",
+    sha256 = "3b985f8c14fd34718ba209f8df265f49bdbd0800e51b6fec559e4ecfd98d2261",
+    strip_prefix = "dr_libs-dfbebc36e7a17a0f9511798c1bd77d96f0e74413",
+    urls = ["https://github.com/mackron/dr_libs/archive/dfbebc36e7a17a0f9511798c1bd77d96f0e74413.tar.gz"],
+)
+
 # wordsegment 1.3.1 (Apache 2.0): only its three data files, word counts of a web corpus. The
 # text filters split a handle or a web address into words with them ("gardenlibrary" as "garden
 # library"); src/segment.cc is a port of the package's few lines of code.
