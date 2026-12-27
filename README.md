@@ -130,6 +130,7 @@ that goes up whenever its sound changes, for a caller's cache key (`Speech::iden
 | Voice | How it is made |
 | --- | --- |
 | `narrator` | A deep, steady storyteller: two male voices blended, slowed as a tape is (pitch and chest drop together), a small room, warmth below 150 Hz, less at 350 Hz, gentle compression |
+| `counselor` | Deep, firm and clear, a trial lawyer: two male voices blended, slowed as a tape is, less at 320 Hz, more at 3.2 kHz where consonants are, gentle compression |
 | `heart`, `bella`, `george`, `lewis` and 24 more | Kokoro's own voices as recorded, each under its own name without the engine's prefix |
 
 An effect changes any voice and keeps its length and word times (`Effects()`, `--effect`):
