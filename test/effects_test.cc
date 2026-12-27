@@ -110,7 +110,7 @@ TEST(EffectsTest, TheRoomAddsATailAndTheLimiterHoldsTheCeiling) {
 
 TEST(VoicesTest, TheInventoryNamesItsVoicesOnceAndHidesHowTheyAreMade) {
     const std::vector<tts::Voice>& voices = tts::Voices();
-    ASSERT_EQ(voices.size(), 30u);
+    ASSERT_EQ(voices.size(), 35u);
     EXPECT_EQ(voices.front().name, "narrator");
     std::set<std::string> names;
     for (const tts::Voice& voice : voices) {

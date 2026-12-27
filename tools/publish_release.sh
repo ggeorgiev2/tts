@@ -412,6 +412,8 @@ copy_licence() {
 }
 mkdir -p "$stage/licenses"
 copy_licence rubberband COPYING
+copy_licence lame COPYING
+copy_licence dr_libs LICENSE
 copy_licence onnxruntime LICENSE
 copy_licence onnxruntime ThirdPartyNotices.txt
 

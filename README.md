@@ -227,5 +227,5 @@ Rubber Band and ONNX Runtime in `licenses/`; the one of tts itself is `LICENSE` 
 
 ## Left out
 
-Loudness normalization, MP3, caches, other engines (ElevenLabs, macOS say). A caller's own words
+Caches, other engines (ElevenLabs, macOS say). A caller's own words
 (its lexicon, its list of mishearings) are data it passes in.

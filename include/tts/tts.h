@@ -2,11 +2,12 @@
 //
 // Text in, mono float samples and the time of each word out. One engine now: Kokoro-82M through
 // ONNX Runtime, English (American and British). Nothing here knows what the text is for: no
-// caches, no loudness or file-format policy beyond writing a WAV file.
+// caches.
 #ifndef TTS_TTS_H_
 #define TTS_TTS_H_
 
 #include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -304,6 +305,88 @@ std::string ToWav(const Speech& speech, bool float32 = false);
 std::string ToJson(const Speech& speech);
 /// One cue per word.
 std::string ToWebVtt(const Speech& speech);
+
+
+// ---------------------------------------------------------------- mastering & MP3
+
+/// Revision of the finished-clip mastering pipeline (pause tightening, edge trim, loudness, MP3).
+inline constexpr char kMasterRevision[] = "1";
+
+struct MasterOptions {
+    /// Shorten internal pauses longer than this (seconds) down to this length. <= 0 disables.
+    double max_pause_seconds = 0.45;
+    /// Threshold (dBFS) below which a 20 ms window counts as silence for pause tightening.
+    double pause_level_db = -45.0;
+    /// Silence (seconds) kept before the first sound and after the last sound. < 0 disables.
+    double edge_silence_seconds = 0.15;
+    /// Threshold (dBFS) for edge silence detection.
+    double edge_level_db = -50.0;
+    /// Target integrated loudness (ITU-R BS.1770-4, LUFS).
+    double target_lufs = -18.0;
+    /// Maximum allowed 4x oversampled true peak of the decoded MP3 (dBTP).
+    double max_true_peak_db = -1.5;
+    /// Lookahead limiter window (seconds).
+    double limiter_lookahead_seconds = 0.003;
+    /// Mono MP3 bitrate in kbps (e.g. 64).
+    int mp3_bitrate_kbps = 64;
+    /// LAME encoder quality (0 = best/slowest, 2 = high, 9 = fastest).
+    int mp3_quality = 2;
+};
+
+struct MasteredClip {
+    /// Encoded mono MP3 bytes.
+    std::vector<std::uint8_t> mp3;
+    /// Mono float32 samples decoded back from `mp3` (for STT checks and measurement).
+    std::vector<float> decoded_samples;
+    int sample_rate = 24000;
+    /// Word and skip timings adjusted for pause tightening and edge trimming.
+    std::vector<Word> words;
+    std::vector<Skip> skips;
+    /// WebVTT cues for `words`.
+    std::string vtt;
+    /// Integrated loudness of `decoded_samples` (LUFS).
+    double lufs = -70.0;
+    /// 4x oversampled true peak of `decoded_samples` (dBTP).
+    double true_peak_db = -120.0;
+    /// Duration of `decoded_samples` in seconds.
+    double seconds = 0.0;
+    /// Identity of the speech that produced this clip.
+    Identity identity;
+};
+
+/// Tighten internal pauses, trim edges, normalize loudness to target_lufs with lookahead limiting,
+/// encode to mono MP3, decode back, and iterate the limiter ceiling until the decoded 4x true peak
+/// is <= max_true_peak_db (up to 5 attempts).
+MasteredClip MasterClip(const Speech& speech, const MasterOptions& options = {});
+
+/// ITU-R BS.1770-4 integrated loudness (LUFS) of mono float samples.
+double IntegratedLoudnessLufs(const std::vector<float>& samples, int sample_rate);
+/// 4x oversampled true peak (dBTP) of mono float samples.
+double TruePeakDb(const std::vector<float>& samples);
+/// Encode mono float samples to mono MP3 bytes via LAME.
+std::vector<std::uint8_t> EncodeMp3(const std::vector<float>& samples, int sample_rate,
+                                    int bitrate_kbps = 64, int quality = 2);
+/// Decode MP3 bytes to mono float32 samples and output its sample rate.
+std::vector<float> DecodeMp3(const std::uint8_t* data, std::size_t size, int* sample_rate = nullptr);
+
+// ---------------------------------------------------------------- acoustic measurement
+
+struct VoiceMetrics {
+    /// Median fundamental frequency (Hz) over voiced frames in [75, 600] Hz.
+    double pitch_hz = 0.0;
+    /// Mean harmonics-to-noise ratio (dB) over voiced frames.
+    double hnr_db = 0.0;
+    /// Spectral centroid (Hz).
+    double brightness_hz = 0.0;
+    /// Speaking rate (words per minute) from word timings, or 0 when words is empty.
+    double pace_wpm = 0.0;
+};
+
+/// Measure acoustic features (pitch, HNR, brightness, pace) of mono float samples.
+VoiceMetrics MeasureAudio(const std::vector<float>& samples, int sample_rate,
+                          const std::vector<Word>& words = {});
+/// Measure acoustic features of a synthesized Speech clip.
+VoiceMetrics MeasureSpeech(const Speech& speech);
 
 }  // namespace tts
 
