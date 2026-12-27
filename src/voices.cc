@@ -42,9 +42,28 @@ VoiceRecipe Narrator() {
     return recipe;
 }
 
+// A deep, firm voice whose consonants stay clear: a trial lawyer's. Two male voices blended and slowed
+// as a tape is, less mud at 320 Hz, more of what carries consonants at 3.2 kHz, gentle compression.
+// The `deep` effect was tried on single voices for the same part and sounded muffled. Chosen by ear.
+VoiceRecipe Counselor() {
+    VoiceRecipe recipe;
+    recipe.voice = Voice{"counselor", "male", "american", "Deep, firm and clear: a trial lawyer's voice", "1"};
+    recipe.files = {{"bm_lewis", 0.65}, {"am_michael", 0.35}};
+    recipe.steps = {
+        Tape{0.88},
+        HighPass{55.0},
+        Peak{320.0, -2.5, 1.0},
+        Peak{3200.0, 4.0, 0.9},
+        Compress{-20.0, 2.2, 8.0, 120.0},
+        Gain{1.9},  // back to the level of the engine's own voices
+        Limit{0.95},
+    };
+    return recipe;
+}
+
 const std::vector<VoiceRecipe>& Recipes() {
     static const std::vector<VoiceRecipe> recipes = [] {
-        std::vector<VoiceRecipe> all = {Narrator()};
+        std::vector<VoiceRecipe> all = {Narrator(), Counselor()};
         struct Row {
             const char* name;
             const char* file;
