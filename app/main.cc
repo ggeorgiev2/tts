@@ -514,7 +514,11 @@ int Voices(const Args& args) {
                                      {"gender", voice.gender},
                                      {"accent", voice.accent},
                                      {"description", voice.description},
-                                     {"revision", voice.revision}});
+                                     {"revision", voice.revision},
+                                     {"synthesizer",
+                                      {{"model", voice.synthesizer.model},
+                                       {"g2p", voice.synthesizer.g2p},
+                                       {"master", voice.synthesizer.master}}}});
         }
         for (const tts::Effect& effect : tts::Effects()) {
             out["effects"].push_back(

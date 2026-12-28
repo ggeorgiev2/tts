@@ -83,6 +83,80 @@ void ShiftProtected(std::vector<std::pair<std::size_t, std::size_t>>* ranges, co
 
 }  // namespace
 
+const std::vector<LexiconEntry>& DefaultLexicon() {
+    static const std::vector<LexiconEntry> entries = {
+        // Mary Phagan: FAY-gan, not FAG-an.
+        {"Phagan", "Faygan", "", "en"},
+        // Pinyin Zhao, as in Changpeng Zhao: JOW (zh is near an English j); the engine read ZHOW.
+        {"Zhao", "", "ʤˈW", "en"},
+        // Xinhua, China's state news agency: shin-HWAH; the engine read ZIN-hyoo-uh.
+        {"Xinhua", "", "ʃˌɪnhwˈɑ", "en"},
+        // Sidney Paget, the illustrator: PAJ-it.
+        {"Paget", "Pajet", "", "en"},
+        // Poe's old spelling of frenzy.
+        {"phrenzy", "frenzy", "", "en"},
+        // Dario Amodei: ah-moh-DAY; the engine read AM-oh-dee.
+        {"Amodei", "", "ˌɑmOdˈA", "en"},
+        // Cenk Uygur: JENK, the Turkish c is an English j, as he says it; the engine read SENK, heard as 'Thank'.
+        {"Cenk", "", "ʤˈɛŋk", "en"},
+        // Cenk Uygur: YOO-gur, as he says it; the engine read EYE-gur.
+        {"Uygur", "", "jˈuɡəɹ", "en"},
+        // The magazine UnHerd: said as unheard.
+        {"UnHerd", "", "ʌnhˈɜɹd", "en"},
+        // Tom Ough: OH, rhymes with go. His own voice, 'I'm Tom O', Anglofuturism ep. 001 at 0:27; Nick Hilton introduces 'Tom O', Ned Ludd Radio Hour, 'A Brief History of the Ends of the World', 2:49.
+        {"Ough", "", "ˈO", "en"},
+        // The Department of Commerce in a lobbying filing, said letter by letter; the engine read 'dock' (phonemes dˈɑk).
+        {"DOC", "D O C", "", "en"},
+        // The Department of Defense, said letter by letter; the engine read 'dod' (phonemes dˈɑd).
+        {"DOD", "D O D", "", "en"},
+        // Scott Bessent: BESS-uhnt, stressed on the first syllable like crescent and peasant; the engine read bess-ENT (bɛsˈɛnt).
+        {"Bessent", "", "bˈɛsᵊnt", "en"},
+        // Johny Srouji: SROO-jee; the engine spelled out the S (ˈɛsɹˈWʤi).
+        {"Srouji", "", "sɹˈuʤi", "en"},
+        // Jen-Hsun Huang, Jensen Huang's given name in Wade-Giles: JEN-shun; the engine read the hs as 'aitch s'.
+        {"Jen-Hsun", "Jen Shun", "", "en"},
+        // The company Uber: OO-ber; the engine read YOO-ber.
+        {"Uber", "", "ˈubəɹ", "en"},
+        // The Israeli news site Ynet: WHY-net; the engine read 'unit'.
+        {"Ynet", "Why Net", "", "en"},
+        // Ynet's English edition: WHY-net news; the engine read 'unit news'.
+        {"Ynetnews", "Why Net News", "", "en"},
+        // Condé Nast, written without the accent: con-DAY; the engine read CON-dee.
+        {"Conde", "", "kɑndˈA", "en"},
+        // Todd Blanche, as he and the press say it: BLANCH; the engine read the French BLAHNSH.
+        {"Blanche", "", "blˈænʧ", "en"},
+        // The exchange Binance: BY-nance, as the company says it; the engine stressed the second syllable.
+        {"Binance", "", "bˈInæns", "en"},
+        // The title Ms.: MIZ; the engine spelled it out, M S.
+        {"Ms", "", "mˈɪz", "en"},
+        // The abbreviation Nov. in a date: November; the engine read 'nahv'.
+        {"Nov", "November", "", "en"},
+        // The abbreviation Dec. in a date: December; the engine read 'deck'.
+        {"Dec", "December", "", "en"},
+        // Natl in a lobbying filing's list of agencies (Natl Security Council): National; the engine read 'nattle'.
+        {"Natl", "National", "", "en"},
+        // Atty. in a title (California Atty. Gen.): Attorney; the engine read 'atty'.
+        {"Atty", "Attorney", "", "en"},
+        // A member's party and state (R-Fla.): R, Florida; the engine read 'ar-flah'.
+        {"R-Fla", "R Florida", "", "en"},
+        // A member's party and state (R-Mich.): R, Michigan; the engine read 'ar-mitch'.
+        {"R-Mich", "R Michigan", "", "en"},
+        // Los in Los Angeles: LAWSS; the engine read LOHZ, heard as Low's.
+        {"Los", "", "lˈɔs", "en"},
+        // Eyal Waldman, a Hebrew given name: eye-AHL; the engine read EYE-ul, heard as Iol.
+        {"Eyal", "", "Iˈɑl", "en"},
+        // Tobias Lütke: LOOT-kee, as he is introduced in English; the engine dropped the final syllable (lˈutk).
+        {"Lütke", "", "lˈutki", "en"},
+        // Wachtell, Lipton, Rosen & Katz: WOCK-tell; the engine read WATCH-tell, heard as Watchtower.
+        {"Wachtell", "", "wˈɑktɛl", "en"},
+        // Nacionale News: nah-see-oh-NAH-lay, read as the Spanish-style spelling it is; the engine read NASH-un-ale.
+        {"Nacionale", "", "nˌɑsiOnˈɑlA", "en"},
+        // Said the same either way; read as two words so the transcript check, which keeps a hyphenated word whole, can match the recognizer's '3rd Quarter' (tools/narration/stt_exceptions.yaml, third).
+        {"third-quarter", "third quarter", "", "en"},
+    };
+    return entries;
+}
+
 std::pair<std::size_t, std::size_t> SpeechText::Source(std::size_t begin, std::size_t end) const {
     for (auto step = steps.rbegin(); step != steps.rend(); ++step) {
         begin = filter_internal::Back(*step, begin, false);
@@ -118,12 +192,34 @@ SpeechText ToSpeechText(std::string_view text, const SpeechTextOptions& options)
     factory.pronunciation = options.pronunciation;
     factory.spell_surface_numbers = options.spell_surface_numbers;
     std::vector<TextFilterPtr> filters;
+    // The caller's lexicon runs first, as before.
     filter_internal::Lexicon lexicon = filter_internal::LexiconFor(options.lexicon, language);
     if (lexicon.pattern) {
         filters.push_back(std::make_shared<LexiconFilter>(std::move(lexicon)));
     }
     std::vector<TextFilterPtr> rest = DefaultTextFilters(factory);
     filters.insert(filters.end(), rest.begin(), rest.end());
+    // The built-in English lexicon runs after the English filters, so a filter that already reads
+    // a word in context keeps it ("Dec. 1" is "December first", "(R-Fla.)" is "Republican of
+    // Florida"), and it reads the words those filters leave ("The Dec. issue"). A caller's entry
+    // has already rewritten its word, so the caller's reading wins.
+    if (language == "en") {
+        std::vector<LexiconEntry> builtin;
+        for (const LexiconEntry& entry : DefaultLexicon()) {
+            const bool overridden = std::any_of(
+                options.lexicon.begin(), options.lexicon.end(), [&](const LexiconEntry& caller) {
+                    return caller.word == entry.word &&
+                           filter_internal::FirstPart(caller.language.empty() ? "en" : caller.language) == "en";
+                });
+            if (!overridden) {
+                builtin.push_back(entry);
+            }
+        }
+        filter_internal::Lexicon built = filter_internal::LexiconFor(builtin, language);
+        if (built.pattern) {
+            filters.push_back(std::make_shared<LexiconFilter>(std::move(built)));
+        }
+    }
 
     for (int round = 0; round < kMaxTextFilterRounds; ++round) {
         bool changed = false;

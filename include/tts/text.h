@@ -74,6 +74,11 @@ struct SpeechText {
     std::pair<std::size_t, std::size_t> Source(std::size_t begin, std::size_t end) const;
 };
 
+/// The built-in English pronunciation lexicon: whole words the engine reads wrongly, each with a
+/// respelling or phonemes. ToSpeechText applies it by default when the language is English. A
+/// caller's `lexicon` entry for the same word and language takes its place.
+const std::vector<LexiconEntry>& DefaultLexicon();
+
 /// Runs the filters until none changes the text. Throws std::runtime_error when the text does
 /// not settle, a `say` entry overlaps another or leaves the text, or the word counts are needed
 /// and missing.

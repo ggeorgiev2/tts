@@ -34,4 +34,16 @@ TEST(VoicesTest, ExistingVoicesPreserved) {
     EXPECT_GE(tts::Voices().size(), 34u);
 }
 
+TEST(VoicesTest, RevisionsAreNamedAndCarriedByEveryVoice) {
+    EXPECT_EQ(std::string(tts::kModelRevision), "kokoro-v1.0");
+    EXPECT_EQ(std::string(tts::kG2pRevision), "1");
+    EXPECT_EQ(std::string(tts::kMasterRevision), "1");
+    for (const tts::Voice& voice : tts::Voices()) {
+        EXPECT_FALSE(voice.revision.empty()) << voice.name;
+        EXPECT_EQ(voice.synthesizer.model, tts::kModelRevision) << voice.name;
+        EXPECT_EQ(voice.synthesizer.g2p, tts::kG2pRevision) << voice.name;
+        EXPECT_EQ(voice.synthesizer.master, tts::kMasterRevision) << voice.name;
+    }
+}
+
 }  // namespace

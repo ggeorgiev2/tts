@@ -5,6 +5,7 @@
 
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace tts::internal {
@@ -233,7 +234,12 @@ const std::vector<Voice>& Voices() {
     static const std::vector<Voice> voices = [] {
         std::vector<Voice> all;
         for (const internal::VoiceRecipe& recipe : internal::Recipes()) {
-            all.push_back(recipe.voice);
+            Voice voice = recipe.voice;
+            // Every voice today is made by Kokoro, read by the English phonemizer and finished by
+            // the mastering pipeline, so each depends on all three. A voice that does not depend
+            // on one of them leaves that part empty instead.
+            voice.synthesizer = VoiceSynthesizer{kModelRevision, kG2pRevision, kMasterRevision};
+            all.push_back(std::move(voice));
         }
         return all;
     }();

@@ -127,6 +127,17 @@ gender, an accent (which also picks how the text is read), a line on how it soun
 that goes up whenever its sound changes, for a caller's cache key (`Speech::identity.voice`, such as
 `narrator@1`).
 
+Each voice also describes the machinery under it in `synthesizer`: `model` (the synthesis
+model or engine, `kModelRevision`), `g2p` (phonemizer, espeak and dictionaries,
+`kG2pRevision`) and `master` (the finished-clip mastering, `kMasterRevision`). An empty
+field means the voice does not depend on that component, so a change there leaves its speech as it
+was. Raise a revision only when that part of the sound changes. A change to the text filters or the
+pronunciation lexicon raises none of them: the text the engine reads (`ToSpeechText`'s `spoken`)
+already changes, so a cache key that holds `spoken` makes again only the clips it changed.
+
+`ToSpeechText` applies the built-in English pronunciation lexicon (`DefaultLexicon()`) by default
+for English. A caller's `lexicon` entry for the same word takes its place.
+
 | Voice | How it is made |
 | --- | --- |
 | `narrator` | A deep, steady storyteller: two male voices blended, slowed as a tape is (pitch and chest drop together), a small room, warmth below 150 Hz, less at 350 Hz, gentle compression |

@@ -205,3 +205,29 @@ TEST(TextTest, MarkTagsReachTheEngineAsWritten) {
     }
     EXPECT_NE(out.spoken.find("two men"), std::string::npos) << out.spoken;
 }
+
+TEST(TextTest, BuiltInEnglishLexiconIsAppliedByDefault) {
+    EXPECT_EQ(tts::ToSpeechText("Scott Bessent spoke.").spoken, "Scott [Bessent](/bˈɛsᵊnt/) spoke.");
+    EXPECT_EQ(tts::ToSpeechText("Bessent's plan.").spoken, "[Bessent](/bˈɛsᵊnt/)'s plan.");
+    EXPECT_EQ(tts::ToSpeechText("Mary Phagan.").spoken, "Mary Faygan.");
+    EXPECT_EQ(tts::ToSpeechText("Dario Amodei.").spoken, "Dario [Amodei](/ˌɑmOdˈA/).");
+    EXPECT_EQ(tts::ToSpeechText("The DOC filing.").spoken, "The D O C filing.");
+    tts::SpeechTextOptions gb;
+    gb.language = "en-gb";
+    EXPECT_EQ(tts::ToSpeechText("Changpeng Zhao.", gb).spoken, "Changpeng [Zhao](/ʤˈW/).");
+    EXPECT_GE(tts::DefaultLexicon().size(), 34u);
+}
+
+TEST(TextTest, ACallersLexiconEntryReplacesTheBuiltInOne) {
+    tts::SpeechTextOptions options;
+    options.lexicon.push_back(tts::LexiconEntry{"Bessent", "Bessunt", "", "en"});
+    EXPECT_EQ(tts::ToSpeechText("Scott Bessent.", options).spoken, "Scott Bessunt.");
+    // Other built-in entries still apply beside the caller's.
+    EXPECT_EQ(tts::ToSpeechText("Mary Phagan.", options).spoken, "Mary Faygan.");
+}
+
+TEST(TextTest, AnotherLanguageDoesNotGetTheBuiltInEnglishLexicon) {
+    tts::SpeechTextOptions options;
+    options.language = "fr";
+    EXPECT_EQ(tts::ToSpeechText("Scott Bessent.", options).spoken, "Scott Bessent.");
+}

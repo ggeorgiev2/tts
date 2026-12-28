@@ -140,6 +140,15 @@ struct Speech {
 
 // ---------------------------------------------------------------- voices
 
+/// The machinery under a voice, by the revision of each part, for a caller's cache key. An empty
+/// string means the voice does not depend on that part, so a change there leaves its speech as it
+/// was: a voice on another model does not change when Kokoro's kModelRevision goes up.
+struct VoiceSynthesizer {
+    std::string model;   // the synthesis model or engine: kModelRevision ("kokoro-v1.0")
+    std::string g2p;     // phonemizer, espeak and dictionaries: kG2pRevision ("1"); empty if unused
+    std::string master;  // finished-clip mastering: kMasterRevision ("1"); empty if unused
+};
+
 /// A voice of this library's own inventory: what a caller asks for by name. How a voice is made
 /// (which engine, which of its voice files, how it is blended, slowed, filtered) stays inside the
 /// library, so a voice can be remade without its callers changing.
@@ -150,6 +159,11 @@ struct Voice {
     std::string description;  // a line on how it sounds
     /// Changes whenever the voice's sound changes: put it in a cache key.
     std::string revision;
+    /// The machinery under this voice: the revisions of the parts its sound depends on. Every
+    /// Kokoro voice today depends on all three: {kModelRevision, kG2pRevision, kMasterRevision}.
+    /// Text-filter and pronunciation-lexicon changes raise none of them, because `spoken`
+    /// already changes.
+    VoiceSynthesizer synthesizer;
 };
 
 /// Every voice, in a fixed order.
@@ -309,6 +323,23 @@ std::string ToWebVtt(const Speech& speech);
 
 // ---------------------------------------------------------------- mastering & MP3
 
+// Revisions of the sound, for a caller's cache key. Each is raised only when that part of the
+// sound changes for every voice that depends on it; a voice names the ones it depends on in its
+// Voice fields below.
+//
+//   kModelRevision   the synthesis model or engine (Kokoro and how it is run). Raise it when the
+//                    model or engine changes, even if every voice keeps its name.
+//   kG2pRevision     turning words into phonemes: the phonemizer, espeak, and the pronunciation
+//                    dictionaries it reads. Raise it when those change how words are sounded.
+//   kMasterRevision  the finished-clip mastering pipeline (pause tightening, edge trim, loudness,
+//                    MP3). Raise it when those settings change.
+//   Voice::revision  one voice's own sound: its blend, pitch, formants, effects and pace.
+//
+// A change to the text filters or to the pronunciation lexicon raises NONE of them: the text the
+// engine reads (ToSpeechText's `spoken`) already changes, and a cache key that holds `spoken`
+// makes again only the clips whose spoken text changed.
+inline constexpr char kModelRevision[] = "kokoro-v1.0";
+inline constexpr char kG2pRevision[] = "1";
 /// Revision of the finished-clip mastering pipeline (pause tightening, edge trim, loudness, MP3).
 inline constexpr char kMasterRevision[] = "1";
 
